@@ -64,7 +64,9 @@ test "bc5 decompress" {
         const file = try std.fs.cwd().openFile("resources/ziggy.bc5", .{ .mode = .read_only });
         defer file.close();
 
-        const read_result = try file.readToEndAlloc(allocator, 1 << 20);
+        var buf: [1024]u8 = undefined;
+        var reader = file.reader(&buf);
+        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
         defer allocator.free(read_result);
 
         const dimensions = Dimensions{
@@ -94,7 +96,9 @@ test "bc5 compress" {
         const file = try std.fs.cwd().openFile("resources/ziggy.rg", .{ .mode = .read_only });
         defer file.close();
 
-        const read_result = try file.readToEndAlloc(allocator, 2 << 20);
+        var buf: [1024]u8 = undefined;
+        var reader = file.reader(&buf);
+        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
         defer allocator.free(read_result);
 
         const dimensions = Dimensions{

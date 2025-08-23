@@ -9,6 +9,8 @@ const RGBA8U = @import("../pixel_formats.zig").RGBA8U;
 
 const BC7Enc = @import("BC7Enc.zig");
 
+const BitReader = @import("../utils/BitReader.zig");
+
 pub const BC7Block = extern struct {
     pub const TexelFormat = RGBA8U;
 
@@ -24,8 +26,7 @@ pub const BC7Block = extern struct {
     pub fn decodeBlock(self: *const BC7Block, _: DecodeOptions) ![texel_count]TexelFormat {
         var texels: [texel_count]TexelFormat = @splat(TexelFormat{});
 
-        var buffer = std.io.fixedBufferStream(&self.data);
-        var reader = std.io.bitReader(.little, buffer.reader().any());
+        var reader = BitReader.init(&self.data);
 
         // Determine mode
         var mode: u8 = 0;
@@ -404,7 +405,9 @@ test "bc7 decompress" {
         const file = try std.fs.cwd().openFile("resources/ziggy.bc7", .{ .mode = .read_only });
         defer file.close();
 
-        const read_result = try file.readToEndAlloc(allocator, 1 << 20);
+        var buf: [1024]u8 = undefined;
+        var reader = file.reader(&buf);
+        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
         defer allocator.free(read_result);
 
         const dimensions = Dimensions{
@@ -426,7 +429,9 @@ test "bc7 decompress" {
         const file = try std.fs.cwd().openFile("resources/alpha_gradient.bc7", .{ .mode = .read_only });
         defer file.close();
 
-        const read_result = try file.readToEndAlloc(allocator, 1 << 20);
+        var buf: [1024]u8 = undefined;
+        var reader = file.reader(&buf);
+        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
         defer allocator.free(read_result);
 
         const dimensions = Dimensions{
@@ -456,7 +461,9 @@ test "bc7 compress" {
         const file = try std.fs.cwd().openFile("resources/ziggy.rgba", .{ .mode = .read_only });
         defer file.close();
 
-        const read_result = try file.readToEndAlloc(allocator, 2 << 20);
+        var buf: [1024]u8 = undefined;
+        var reader = file.reader(&buf);
+        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
         defer allocator.free(read_result);
 
         const dimensions = Dimensions{
@@ -481,7 +488,9 @@ test "bc7 compress" {
         const file = try std.fs.cwd().openFile("resources/alpha_gradient.rgba", .{ .mode = .read_only });
         defer file.close();
 
-        const read_result = try file.readToEndAlloc(allocator, 2 << 20);
+        var buf: [1024]u8 = undefined;
+        var reader = file.reader(&buf);
+        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
         defer allocator.free(read_result);
 
         const dimensions = Dimensions{
@@ -506,7 +515,9 @@ test "bc7 compress" {
         const file = try std.fs.cwd().openFile("resources/night.rgba", .{ .mode = .read_only });
         defer file.close();
 
-        const read_result = try file.readToEndAlloc(allocator, 2 << 20);
+        var buf: [1024]u8 = undefined;
+        var reader = file.reader(&buf);
+        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
         defer allocator.free(read_result);
 
         const dimensions = Dimensions{

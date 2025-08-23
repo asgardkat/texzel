@@ -9,6 +9,8 @@ const RGBA16F = @import("../pixel_formats.zig").RGBA16F;
 
 const BC6Enc = @import("BC6Enc.zig");
 
+const BitReader = @import("../utils/BitReader.zig");
+
 pub const BC6Block = extern struct {
     pub const TexelFormat = RGBA16F;
 
@@ -27,8 +29,7 @@ pub const BC6Block = extern struct {
     pub fn decodeBlock(self: *const BC6Block, options: DecodeOptions) ![texel_count]TexelFormat {
         var texels: [texel_count]TexelFormat = @splat(TexelFormat{});
 
-        var buffer = std.io.fixedBufferStream(&self.data);
-        var reader = std.io.bitReader(.little, buffer.reader().any());
+        var reader = BitReader.init(&self.data);
 
         var mode: u8 = try reader.readBitsNoEof(u8, 2);
         if (mode > 1) {
@@ -598,7 +599,9 @@ test "bc6 decompress" {
         const file = try std.fs.cwd().openFile("resources/night.bc6u", .{ .mode = .read_only });
         defer file.close();
 
-        const read_result = try file.readToEndAlloc(allocator, 1 << 20);
+        var buf: [1024]u8 = undefined;
+        var reader = file.reader(&buf);
+        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
         defer allocator.free(read_result);
 
         const dimensions = Dimensions{
@@ -620,7 +623,9 @@ test "bc6 decompress" {
         const file = try std.fs.cwd().openFile("resources/night.bc6s", .{ .mode = .read_only });
         defer file.close();
 
-        const read_result = try file.readToEndAlloc(allocator, 1 << 20);
+        var buf: [1024]u8 = undefined;
+        var reader = file.reader(&buf);
+        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
         defer allocator.free(read_result);
 
         const dimensions = Dimensions{
@@ -650,7 +655,9 @@ test "bc6 compress" {
         const file = try std.fs.cwd().openFile("resources/night.rgba16f", .{ .mode = .read_only });
         defer file.close();
 
-        const read_result = try file.readToEndAlloc(allocator, 10 << 20);
+        var buf: [1024]u8 = undefined;
+        var reader = file.reader(&buf);
+        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
         defer allocator.free(read_result);
 
         const dimensions = Dimensions{
@@ -675,7 +682,9 @@ test "bc6 compress" {
         const file = try std.fs.cwd().openFile("resources/night.rgba16f", .{ .mode = .read_only });
         defer file.close();
 
-        const read_result = try file.readToEndAlloc(allocator, 10 << 20);
+        var buf: [1024]u8 = undefined;
+        var reader = file.reader(&buf);
+        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
         defer allocator.free(read_result);
 
         const dimensions = Dimensions{
