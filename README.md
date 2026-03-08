@@ -28,7 +28,7 @@ Contributions are very welcome!
 ## Adding to your project
 1. Add texzel to your build.zig.zon
 ```
-zig fetch --save git+https://github.com/AsgardXIV/texzel
+zig fetch --save git+https://github.com/asgardkat/texzel
 ```
 
 2. Add the dependency to your project, for example:
