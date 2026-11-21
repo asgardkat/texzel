@@ -24,27 +24,36 @@ pub fn decodeImage(
 
     for (0..blocks.height) |by| {
         for (0..blocks.width) |bx| {
-            const texels = try compressed_blocks[by * blocks.width + bx].decodeBlock(options);
+            const texels = compressed_blocks[by * blocks.width + bx].decodeBlock(options);
 
-            for (0..BlockType.texel_height) |y| {
-                const global_y = by * BlockType.texel_height + y;
-                if (global_y >= dimensions.height) break;
+            // Edge blocks can hang off the image, so only copy the part that's inside
+            const x0 = bx * BlockType.texel_width;
+            const y0 = by * BlockType.texel_height;
+            const cols = @min(BlockType.texel_width, dimensions.width - x0);
+            const rows = @min(BlockType.texel_height, dimensions.height - y0);
 
-                for (0..BlockType.texel_width) |x| {
-                    const global_x = bx * BlockType.texel_width + x;
-                    if (global_x >= dimensions.width) break;
+            const full_block = cols == BlockType.texel_width and rows == BlockType.texel_height;
 
-                    const texel = texels[y * BlockType.texel_width + x];
-                    image_data.data[global_y * dimensions.width + global_x] = if (BlockType.TexelFormat == PixelFormat)
-                        texel
-                    else
-                        conversion.convertTexel(texel, PixelFormat);
+            if (full_block) {
+                // Unrolled so the compiler can write straight from the decoder
+                inline for (0..BlockType.texel_height) |y| {
+                    const dst = image_data.data[(y0 + y) * dimensions.width + x0 ..][0..BlockType.texel_width];
+                    inline for (dst, 0..) |*out, x| out.* = convert(PixelFormat, texels[y * BlockType.texel_width + x]);
+                }
+            } else {
+                for (0..rows) |y| {
+                    const dst = image_data.data[(y0 + y) * dimensions.width + x0 ..][0..cols];
+                    for (dst, 0..) |*out, x| out.* = convert(PixelFormat, texels[y * BlockType.texel_width + x]);
                 }
             }
         }
     }
 
     return image_data;
+}
+
+inline fn convert(comptime Target: type, texel: anytype) Target {
+    return if (@TypeOf(texel) == Target) texel else conversion.convertTexel(texel, Target);
 }
 
 /// Encodes a whole image into `BlockType` blocks. See `texzel.encode`.
@@ -88,7 +97,7 @@ pub fn encodeImage(
                 }
             }
 
-            compressed_blocks[by * blocks.width + bx] = try BlockType.encodeBlock(texels, options);
+            compressed_blocks[by * blocks.width + bx] = BlockType.encodeBlock(texels, options);
         }
     }
 

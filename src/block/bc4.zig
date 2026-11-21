@@ -1,6 +1,5 @@
 const std = @import("std");
 
-const conversion = @import("../core/conversion.zig");
 const helpers = @import("helpers.zig");
 
 const R8U = @import("../pixel_formats.zig").R8U;
@@ -20,96 +19,56 @@ pub const BC4Block = extern struct {
     endpoint1: u8 align(1),
     indices: [6]u8 align(1),
 
-    pub fn decodeBlock(self: *const BC4Block, _: DecodeOptions) ![texel_count]TexelFormat {
-        var texels: [texel_count]TexelFormat = @splat(TexelFormat{});
+    pub fn decodeBlock(self: *const BC4Block, _: DecodeOptions) [texel_count]TexelFormat {
+        var palette: [8]u8 = undefined;
+        for (&palette, 0..) |*value, i| value.* = calculateValue(self.endpoint0, self.endpoint1, @intCast(i));
 
-        inline for (0..texel_count) |i| {
-            const index = self.getIndex(i);
-            const value = calculateValue(self.endpoint0, self.endpoint1, index);
-            const real = conversion.scaleBitWidth(value, u8);
-            texels[i] = .{
-                .r = real,
-            };
+        var texels: [texel_count]TexelFormat = undefined;
+        var index_bits: u48 = @bitCast(self.indices);
+        for (&texels) |*texel| {
+            texel.* = .{ .r = palette[@as(u3, @truncate(index_bits))] };
+            index_bits >>= 3;
         }
 
         return texels;
     }
 
-    pub fn encodeBlock(raw_texels: [texel_count]TexelFormat, _: EncodeOptions) !BC4Block {
-        return computeBlock(raw_texels);
+    pub fn encodeBlock(raw_texels: [texel_count]TexelFormat, _: EncodeOptions) BC4Block {
+        var min_value: u8 = 255;
+        var max_value: u8 = 0;
+        for (raw_texels) |texel| {
+            min_value = @min(min_value, texel.r);
+            max_value = @max(max_value, texel.r);
+        }
+
+        // e0 > e1 gives 6 interpolated values, e0 <= e1 gives 4 plus exact 0 and 255. Keep whichever fits better.
+        const a, const a_error = encodeWithEndpoints(raw_texels, max_value, min_value);
+        const b, const b_error = encodeWithEndpoints(raw_texels, min_value, max_value);
+        return if (b_error < a_error) b else a;
     }
 
-    fn computeBlock(raw_texels: [texel_count]TexelFormat) BC4Block {
-        var min_endpoint: u8 = 255;
-        var max_endpoint: u8 = 0;
-        var texel_values: [texel_count]u8 = undefined;
+    fn encodeWithEndpoints(raw_texels: [texel_count]TexelFormat, e0: u8, e1: u8) struct { BC4Block, u32 } {
+        var palette: [8]u8 = undefined;
+        for (&palette, 0..) |*value, i| value.* = calculateValue(e0, e1, @intCast(i));
 
+        var total_error: u32 = 0;
+        var index_bits: u48 = 0;
         for (raw_texels, 0..) |texel, i| {
-            const r = conversion.scaleBitWidth(texel.r, u8);
-            texel_values[i] = r;
-            if (r < min_endpoint) min_endpoint = r;
-            if (r > max_endpoint) max_endpoint = r;
+            var best_index: u3 = 0;
+            var best_error: u32 = std.math.maxInt(u32);
+            for (palette, 0..) |value, j| {
+                const err: u32 = @abs(@as(i16, texel.r) - value);
+                if (err < best_error) {
+                    best_error = err;
+                    best_index = @intCast(j);
+                }
+            }
+
+            total_error += best_error;
+            index_bits |= @as(u48, best_index) << @intCast(i * 3);
         }
 
-        var candidate_blocks: [2]BC4Block = undefined;
-        var best_error: u32 = std.math.maxInt(u32);
-        var best_mode: usize = 5;
-
-        for (0..2) |mode| {
-            var block = &candidate_blocks[mode];
-
-            const e0: u8 = if (mode == 0) max_endpoint else min_endpoint;
-            const e1: u8 = if (mode == 0) min_endpoint else max_endpoint;
-
-            var palette: [8]u8 = undefined;
-
-            inline for (0..8) |i| {
-                palette[i] = calculateValue(e0, e1, @intCast(i));
-            }
-
-            var total_error: u32 = 0;
-            var indices: [texel_count]u3 = undefined;
-
-            for (texel_values, 0..) |texel_value, i| {
-                var best_index: u3 = 0;
-                var best_index_error: u32 = std.math.maxInt(u32);
-
-                inline for (0..8) |j| {
-                    const err = @as(u32, @intCast(@abs(@as(i16, texel_value) - @as(i16, palette[j]))));
-                    if (err < best_index_error) {
-                        best_index_error = err;
-                        best_index = @intCast(j);
-                    }
-                }
-
-                indices[i] = best_index;
-                total_error += best_index_error;
-            }
-
-            if (total_error < best_error) {
-                best_error = total_error;
-                block.endpoint0 = e0;
-                block.endpoint1 = e1;
-                best_mode = mode;
-
-                var packed_indexes: u48 = 0;
-                for (0..texel_count) |i| {
-                    const best_index: u3 = indices[i];
-                    const shifted: u48 = @as(u48, @intCast(best_index)) << @intCast(i * 3);
-                    packed_indexes |= shifted;
-                }
-                block.indices = @bitCast(packed_indexes);
-            }
-        }
-
-        return candidate_blocks[best_mode];
-    }
-
-    fn getIndex(self: *const BC4Block, texel_index: usize) u3 {
-        const value: u48 = @bitCast(self.indices);
-        const shift_amount: u6 = @intCast(3 * texel_index);
-        const result = (value >> shift_amount) & 0b111;
-        return @intCast(result);
+        return .{ .{ .endpoint0 = e0, .endpoint1 = e1, .indices = @bitCast(index_bits) }, total_error };
     }
 
     pub fn calculateValue(endpoint0: u8, endpoint1: u8, selector: u8) u8 {

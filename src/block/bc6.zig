@@ -25,14 +25,14 @@ pub const BC6Block = extern struct {
 
     data: [16]u8,
 
-    pub fn decodeBlock(self: *const BC6Block, options: DecodeOptions) ![texel_count]TexelFormat {
+    pub fn decodeBlock(self: *const BC6Block, options: DecodeOptions) [texel_count]TexelFormat {
         var texels: [texel_count]TexelFormat = @splat(TexelFormat{});
 
         var reader = BitReader.init(&self.data);
 
-        var mode: u8 = try reader.readBitsNoEof(u8, 2);
+        var mode: u8 = reader.read(u8, 2);
         if (mode > 1) {
-            mode |= try reader.readBitsNoEof(u8, 3) << 2;
+            mode |= reader.read(u8, 3) << 2;
         }
 
         var partition: i32 = 0;
@@ -47,26 +47,26 @@ pub const BC6Block = extern struct {
                 // Partition indices: 46 bits
                 // Partition: 5 bits
                 // Color Endpoints: 75 bits (10.555, 10.555, 10.555)
-                g[2] |= try reader.readBitsNoEof(i32, 1) << 4; // gy[4]
-                b[2] |= try reader.readBitsNoEof(i32, 1) << 4; // by[4]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 4; // bz[4]
-                r[0] |= try reader.readBitsNoEof(i32, 10); // rw[9:0]
-                g[0] |= try reader.readBitsNoEof(i32, 10); // gw[9:0]
-                b[0] |= try reader.readBitsNoEof(i32, 10); // bw[9:0]
-                r[1] |= try reader.readBitsNoEof(i32, 5); // rx[4:0]
-                g[3] |= try reader.readBitsNoEof(i32, 1) << 4; // gz[4]
-                g[2] |= try reader.readBitsNoEof(i32, 4); // gy[3:0]
-                g[1] |= try reader.readBitsNoEof(i32, 5); // gx[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1); // bz[0]
-                g[3] |= try reader.readBitsNoEof(i32, 4); // gz[3:0]
-                b[1] |= try reader.readBitsNoEof(i32, 5); // bx[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 1; // bz[1]
-                b[2] |= try reader.readBitsNoEof(i32, 4); // by[3:0]
-                r[2] |= try reader.readBitsNoEof(i32, 5); // ry[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 2; // bz[2]
-                r[3] |= try reader.readBitsNoEof(i32, 5); // rz[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 3; // bz[3]
-                partition = try reader.readBitsNoEof(i32, 5); // d[4:0]
+                g[2] |= reader.read(i32, 1) << 4; // gy[4]
+                b[2] |= reader.read(i32, 1) << 4; // by[4]
+                b[3] |= reader.read(i32, 1) << 4; // bz[4]
+                r[0] |= reader.read(i32, 10); // rw[9:0]
+                g[0] |= reader.read(i32, 10); // gw[9:0]
+                b[0] |= reader.read(i32, 10); // bw[9:0]
+                r[1] |= reader.read(i32, 5); // rx[4:0]
+                g[3] |= reader.read(i32, 1) << 4; // gz[4]
+                g[2] |= reader.read(i32, 4); // gy[3:0]
+                g[1] |= reader.read(i32, 5); // gx[4:0]
+                b[3] |= reader.read(i32, 1); // bz[0]
+                g[3] |= reader.read(i32, 4); // gz[3:0]
+                b[1] |= reader.read(i32, 5); // bx[4:0]
+                b[3] |= reader.read(i32, 1) << 1; // bz[1]
+                b[2] |= reader.read(i32, 4); // by[3:0]
+                r[2] |= reader.read(i32, 5); // ry[4:0]
+                b[3] |= reader.read(i32, 1) << 2; // bz[2]
+                r[3] |= reader.read(i32, 5); // rz[4:0]
+                b[3] |= reader.read(i32, 1) << 3; // bz[3]
+                partition = reader.read(i32, 5); // d[4:0]
                 mode = 0;
             },
             // Mode 2
@@ -74,30 +74,30 @@ pub const BC6Block = extern struct {
                 // Partition indices: 46 bits
                 // Partition: 5 bits
                 // Color Endpoints: 75 bits (7666, 7666, 7666)
-                g[2] |= try reader.readBitsNoEof(i32, 1) << 5; // gy[5]
-                g[3] |= try reader.readBitsNoEof(i32, 1) << 4; // gz[4]
-                g[3] |= try reader.readBitsNoEof(i32, 1) << 5; // gz[5]
-                r[0] |= try reader.readBitsNoEof(i32, 7); // rw[6:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1); // bz[0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 1; // bz[1]
-                b[2] |= try reader.readBitsNoEof(i32, 1) << 4; // by[4]
-                g[0] |= try reader.readBitsNoEof(i32, 7); // gw[6:0]
-                b[2] |= try reader.readBitsNoEof(i32, 1) << 5; // by[5]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 2; // bz[2]
-                g[2] |= try reader.readBitsNoEof(i32, 1) << 4; // gy[4]
-                b[0] |= try reader.readBitsNoEof(i32, 7); // bw[6:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 3; // bz[3]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 5; // bz[5]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 4; // bz[4]
-                r[1] |= try reader.readBitsNoEof(i32, 6); // rx[5:0]
-                g[2] |= try reader.readBitsNoEof(i32, 4); // gy[3:0]
-                g[1] |= try reader.readBitsNoEof(i32, 6); // gx[5:0]
-                g[3] |= try reader.readBitsNoEof(i32, 4); // gz[3:0]
-                b[1] |= try reader.readBitsNoEof(i32, 6); // bx[5:0]
-                b[2] |= try reader.readBitsNoEof(i32, 4); // by[3:0]
-                r[2] |= try reader.readBitsNoEof(i32, 6); // ry[5:0]
-                r[3] |= try reader.readBitsNoEof(i32, 6); // rz[5:0]
-                partition = try reader.readBitsNoEof(i32, 5); // d[4:0]
+                g[2] |= reader.read(i32, 1) << 5; // gy[5]
+                g[3] |= reader.read(i32, 1) << 4; // gz[4]
+                g[3] |= reader.read(i32, 1) << 5; // gz[5]
+                r[0] |= reader.read(i32, 7); // rw[6:0]
+                b[3] |= reader.read(i32, 1); // bz[0]
+                b[3] |= reader.read(i32, 1) << 1; // bz[1]
+                b[2] |= reader.read(i32, 1) << 4; // by[4]
+                g[0] |= reader.read(i32, 7); // gw[6:0]
+                b[2] |= reader.read(i32, 1) << 5; // by[5]
+                b[3] |= reader.read(i32, 1) << 2; // bz[2]
+                g[2] |= reader.read(i32, 1) << 4; // gy[4]
+                b[0] |= reader.read(i32, 7); // bw[6:0]
+                b[3] |= reader.read(i32, 1) << 3; // bz[3]
+                b[3] |= reader.read(i32, 1) << 5; // bz[5]
+                b[3] |= reader.read(i32, 1) << 4; // bz[4]
+                r[1] |= reader.read(i32, 6); // rx[5:0]
+                g[2] |= reader.read(i32, 4); // gy[3:0]
+                g[1] |= reader.read(i32, 6); // gx[5:0]
+                g[3] |= reader.read(i32, 4); // gz[3:0]
+                b[1] |= reader.read(i32, 6); // bx[5:0]
+                b[2] |= reader.read(i32, 4); // by[3:0]
+                r[2] |= reader.read(i32, 6); // ry[5:0]
+                r[3] |= reader.read(i32, 6); // rz[5:0]
+                partition = reader.read(i32, 5); // d[4:0]
                 mode = 1;
             },
             // Mode 3
@@ -105,25 +105,25 @@ pub const BC6Block = extern struct {
                 // Partition indices: 46 bits
                 // Partition: 5 bits
                 // Color Endpoints: 72 bits (11.555, 11.444, 11.444)
-                r[0] |= try reader.readBitsNoEof(i32, 10); // rw[9:0]
-                g[0] |= try reader.readBitsNoEof(i32, 10); // gw[9:0]
-                b[0] |= try reader.readBitsNoEof(i32, 10); // bw[9:0]
-                r[1] |= try reader.readBitsNoEof(i32, 5); // rx[4:0]
-                r[0] |= try reader.readBitsNoEof(i32, 1) << 10; // rw[10]
-                g[2] |= try reader.readBitsNoEof(i32, 4); // gy[3:0]
-                g[1] |= try reader.readBitsNoEof(i32, 4); // gx[3:0]
-                g[0] |= try reader.readBitsNoEof(i32, 1) << 10; // gw[10]
-                b[3] |= try reader.readBitsNoEof(i32, 1); // bz[0]
-                g[3] |= try reader.readBitsNoEof(i32, 4); // gz[3:0]
-                b[1] |= try reader.readBitsNoEof(i32, 4); // bx[3:0]
-                b[0] |= try reader.readBitsNoEof(i32, 1) << 10; // bw[10]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 1; // bz[1]
-                b[2] |= try reader.readBitsNoEof(i32, 4); // by[3:0]
-                r[2] |= try reader.readBitsNoEof(i32, 5); // ry[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 2; // bz[2]
-                r[3] |= try reader.readBitsNoEof(i32, 5); // rz[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 3; // bz[3]
-                partition = try reader.readBitsNoEof(i32, 5); // d[4:0]
+                r[0] |= reader.read(i32, 10); // rw[9:0]
+                g[0] |= reader.read(i32, 10); // gw[9:0]
+                b[0] |= reader.read(i32, 10); // bw[9:0]
+                r[1] |= reader.read(i32, 5); // rx[4:0]
+                r[0] |= reader.read(i32, 1) << 10; // rw[10]
+                g[2] |= reader.read(i32, 4); // gy[3:0]
+                g[1] |= reader.read(i32, 4); // gx[3:0]
+                g[0] |= reader.read(i32, 1) << 10; // gw[10]
+                b[3] |= reader.read(i32, 1); // bz[0]
+                g[3] |= reader.read(i32, 4); // gz[3:0]
+                b[1] |= reader.read(i32, 4); // bx[3:0]
+                b[0] |= reader.read(i32, 1) << 10; // bw[10]
+                b[3] |= reader.read(i32, 1) << 1; // bz[1]
+                b[2] |= reader.read(i32, 4); // by[3:0]
+                r[2] |= reader.read(i32, 5); // ry[4:0]
+                b[3] |= reader.read(i32, 1) << 2; // bz[2]
+                r[3] |= reader.read(i32, 5); // rz[4:0]
+                b[3] |= reader.read(i32, 1) << 3; // bz[3]
+                partition = reader.read(i32, 5); // d[4:0]
                 mode = 2;
             },
             // Mode 4
@@ -131,27 +131,27 @@ pub const BC6Block = extern struct {
                 // Partition indices: 46 bits
                 // Partition: 5 bits
                 // Color Endpoints: 72 bits (11.444, 11.555, 11.444)
-                r[0] |= try reader.readBitsNoEof(i32, 10); // rw[9:0]
-                g[0] |= try reader.readBitsNoEof(i32, 10); // gw[9:0]
-                b[0] |= try reader.readBitsNoEof(i32, 10); // bw[9:0]
-                r[1] |= try reader.readBitsNoEof(i32, 4); // rx[3:0]
-                r[0] |= try reader.readBitsNoEof(i32, 1) << 10; // rw[10]
-                g[3] |= try reader.readBitsNoEof(i32, 1) << 4; // gz[4]
-                g[2] |= try reader.readBitsNoEof(i32, 4); // gy[3:0]
-                g[1] |= try reader.readBitsNoEof(i32, 5); // gx[4:0]
-                g[0] |= try reader.readBitsNoEof(i32, 1) << 10; // gw[10]
-                g[3] |= try reader.readBitsNoEof(i32, 4); // gz[3:0]
-                b[1] |= try reader.readBitsNoEof(i32, 4); // bx[3:0]
-                b[0] |= try reader.readBitsNoEof(i32, 1) << 10; // bw[10]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 1; // bz[1]
-                b[2] |= try reader.readBitsNoEof(i32, 4); // by[3:0]
-                r[2] |= try reader.readBitsNoEof(i32, 4); // ry[3:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1); // bz[0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 2; // bz[2]
-                r[3] |= try reader.readBitsNoEof(i32, 4); // rz[3:0]
-                g[2] |= try reader.readBitsNoEof(i32, 1) << 4; // gy[4]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 3; // bz[3]
-                partition = try reader.readBitsNoEof(i32, 5); // d[4:0]
+                r[0] |= reader.read(i32, 10); // rw[9:0]
+                g[0] |= reader.read(i32, 10); // gw[9:0]
+                b[0] |= reader.read(i32, 10); // bw[9:0]
+                r[1] |= reader.read(i32, 4); // rx[3:0]
+                r[0] |= reader.read(i32, 1) << 10; // rw[10]
+                g[3] |= reader.read(i32, 1) << 4; // gz[4]
+                g[2] |= reader.read(i32, 4); // gy[3:0]
+                g[1] |= reader.read(i32, 5); // gx[4:0]
+                g[0] |= reader.read(i32, 1) << 10; // gw[10]
+                g[3] |= reader.read(i32, 4); // gz[3:0]
+                b[1] |= reader.read(i32, 4); // bx[3:0]
+                b[0] |= reader.read(i32, 1) << 10; // bw[10]
+                b[3] |= reader.read(i32, 1) << 1; // bz[1]
+                b[2] |= reader.read(i32, 4); // by[3:0]
+                r[2] |= reader.read(i32, 4); // ry[3:0]
+                b[3] |= reader.read(i32, 1); // bz[0]
+                b[3] |= reader.read(i32, 1) << 2; // bz[2]
+                r[3] |= reader.read(i32, 4); // rz[3:0]
+                g[2] |= reader.read(i32, 1) << 4; // gy[4]
+                b[3] |= reader.read(i32, 1) << 3; // bz[3]
+                partition = reader.read(i32, 5); // d[4:0]
                 mode = 3;
             },
             // Mode 5
@@ -159,27 +159,27 @@ pub const BC6Block = extern struct {
                 // Partition indices: 46 bits
                 // Partition: 5 bits
                 // Color Endpoints: 72 bits (11.444, 11.444, 11.555)
-                r[0] |= try reader.readBitsNoEof(i32, 10); // rw[9:0]
-                g[0] |= try reader.readBitsNoEof(i32, 10); // gw[9:0]
-                b[0] |= try reader.readBitsNoEof(i32, 10); // bw[9:0]
-                r[1] |= try reader.readBitsNoEof(i32, 4); // rx[3:0]
-                r[0] |= try reader.readBitsNoEof(i32, 1) << 10; // rw[10]
-                b[2] |= try reader.readBitsNoEof(i32, 1) << 4; // by[4]
-                g[2] |= try reader.readBitsNoEof(i32, 4); // gy[3:0]
-                g[1] |= try reader.readBitsNoEof(i32, 4); // gx[3:0]
-                g[0] |= try reader.readBitsNoEof(i32, 1) << 10; // gw[10]
-                b[3] |= try reader.readBitsNoEof(i32, 1); // bz[0]
-                g[3] |= try reader.readBitsNoEof(i32, 4); // gz[3:0]
-                b[1] |= try reader.readBitsNoEof(i32, 5); // bx[4:0]
-                b[0] |= try reader.readBitsNoEof(i32, 1) << 10; // bw[10]
-                b[2] |= try reader.readBitsNoEof(i32, 4); // by[3:0]
-                r[2] |= try reader.readBitsNoEof(i32, 4); // ry[3:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 1; // bz[1]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 2; // bz[2]
-                r[3] |= try reader.readBitsNoEof(i32, 4); // rz[3:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 4; // bz[4]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 3; // bz[3]
-                partition = try reader.readBitsNoEof(i32, 5); // d[4:0]
+                r[0] |= reader.read(i32, 10); // rw[9:0]
+                g[0] |= reader.read(i32, 10); // gw[9:0]
+                b[0] |= reader.read(i32, 10); // bw[9:0]
+                r[1] |= reader.read(i32, 4); // rx[3:0]
+                r[0] |= reader.read(i32, 1) << 10; // rw[10]
+                b[2] |= reader.read(i32, 1) << 4; // by[4]
+                g[2] |= reader.read(i32, 4); // gy[3:0]
+                g[1] |= reader.read(i32, 4); // gx[3:0]
+                g[0] |= reader.read(i32, 1) << 10; // gw[10]
+                b[3] |= reader.read(i32, 1); // bz[0]
+                g[3] |= reader.read(i32, 4); // gz[3:0]
+                b[1] |= reader.read(i32, 5); // bx[4:0]
+                b[0] |= reader.read(i32, 1) << 10; // bw[10]
+                b[2] |= reader.read(i32, 4); // by[3:0]
+                r[2] |= reader.read(i32, 4); // ry[3:0]
+                b[3] |= reader.read(i32, 1) << 1; // bz[1]
+                b[3] |= reader.read(i32, 1) << 2; // bz[2]
+                r[3] |= reader.read(i32, 4); // rz[3:0]
+                b[3] |= reader.read(i32, 1) << 4; // bz[4]
+                b[3] |= reader.read(i32, 1) << 3; // bz[3]
+                partition = reader.read(i32, 5); // d[4:0]
                 mode = 4;
             },
             // Mode 6
@@ -187,26 +187,26 @@ pub const BC6Block = extern struct {
                 // Partition indices: 46 bits
                 // Partition: 5 bits
                 // Color Endpoints: 72 bits (9555, 9555, 9555)
-                r[0] |= try reader.readBitsNoEof(i32, 9); // rw[8:0]
-                b[2] |= try reader.readBitsNoEof(i32, 1) << 4; // by[4]
-                g[0] |= try reader.readBitsNoEof(i32, 9); // gw[8:0]
-                g[2] |= try reader.readBitsNoEof(i32, 1) << 4; // gy[4]
-                b[0] |= try reader.readBitsNoEof(i32, 9); // bw[8:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 4; // bz[4]
-                r[1] |= try reader.readBitsNoEof(i32, 5); // rx[4:0]
-                g[3] |= try reader.readBitsNoEof(i32, 1) << 4; // gz[4]
-                g[2] |= try reader.readBitsNoEof(i32, 4); // gy[3:0]
-                g[1] |= try reader.readBitsNoEof(i32, 5); // gx[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1); // bz[0]
-                g[3] |= try reader.readBitsNoEof(i32, 4); // gx[3:0]
-                b[1] |= try reader.readBitsNoEof(i32, 5); // bx[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 1; // bz[1]
-                b[2] |= try reader.readBitsNoEof(i32, 4); // by[3:0]
-                r[2] |= try reader.readBitsNoEof(i32, 5); // ry[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 2; // bz[2]
-                r[3] |= try reader.readBitsNoEof(i32, 5); // rz[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 3; // bz[3]
-                partition = try reader.readBitsNoEof(i32, 5); // d[4:0]
+                r[0] |= reader.read(i32, 9); // rw[8:0]
+                b[2] |= reader.read(i32, 1) << 4; // by[4]
+                g[0] |= reader.read(i32, 9); // gw[8:0]
+                g[2] |= reader.read(i32, 1) << 4; // gy[4]
+                b[0] |= reader.read(i32, 9); // bw[8:0]
+                b[3] |= reader.read(i32, 1) << 4; // bz[4]
+                r[1] |= reader.read(i32, 5); // rx[4:0]
+                g[3] |= reader.read(i32, 1) << 4; // gz[4]
+                g[2] |= reader.read(i32, 4); // gy[3:0]
+                g[1] |= reader.read(i32, 5); // gx[4:0]
+                b[3] |= reader.read(i32, 1); // bz[0]
+                g[3] |= reader.read(i32, 4); // gx[3:0]
+                b[1] |= reader.read(i32, 5); // bx[4:0]
+                b[3] |= reader.read(i32, 1) << 1; // bz[1]
+                b[2] |= reader.read(i32, 4); // by[3:0]
+                r[2] |= reader.read(i32, 5); // ry[4:0]
+                b[3] |= reader.read(i32, 1) << 2; // bz[2]
+                r[3] |= reader.read(i32, 5); // rz[4:0]
+                b[3] |= reader.read(i32, 1) << 3; // bz[3]
+                partition = reader.read(i32, 5); // d[4:0]
                 mode = 5;
             },
             // Mode 7
@@ -214,26 +214,26 @@ pub const BC6Block = extern struct {
                 // Partition indices: 46 bits
                 // Partition: 5 bits
                 // Color Endpoints: 72 bits (8666, 8555, 8555)
-                r[0] |= try reader.readBitsNoEof(i32, 8); // rw[7:0]
-                g[3] |= try reader.readBitsNoEof(i32, 1) << 4; // gz[4]
-                b[2] |= try reader.readBitsNoEof(i32, 1) << 4; // by[4]
-                g[0] |= try reader.readBitsNoEof(i32, 8); // gw[7:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 2; // bz[2]
-                g[2] |= try reader.readBitsNoEof(i32, 1) << 4; // gy[4]
-                b[0] |= try reader.readBitsNoEof(i32, 8); // bw[7:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 3; // bz[3]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 4; // bz[4]
-                r[1] |= try reader.readBitsNoEof(i32, 6); // rx[5:0]
-                g[2] |= try reader.readBitsNoEof(i32, 4); // gy[3:0]
-                g[1] |= try reader.readBitsNoEof(i32, 5); // gx[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1); // bz[0]
-                g[3] |= try reader.readBitsNoEof(i32, 4); // gz[3:0]
-                b[1] |= try reader.readBitsNoEof(i32, 5); // bx[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 1; // bz[1]
-                b[2] |= try reader.readBitsNoEof(i32, 4); // by[3:0]
-                r[2] |= try reader.readBitsNoEof(i32, 6); // ry[5:0]
-                r[3] |= try reader.readBitsNoEof(i32, 6); // rz[5:0]
-                partition = try reader.readBitsNoEof(i32, 5); // d[4:0]
+                r[0] |= reader.read(i32, 8); // rw[7:0]
+                g[3] |= reader.read(i32, 1) << 4; // gz[4]
+                b[2] |= reader.read(i32, 1) << 4; // by[4]
+                g[0] |= reader.read(i32, 8); // gw[7:0]
+                b[3] |= reader.read(i32, 1) << 2; // bz[2]
+                g[2] |= reader.read(i32, 1) << 4; // gy[4]
+                b[0] |= reader.read(i32, 8); // bw[7:0]
+                b[3] |= reader.read(i32, 1) << 3; // bz[3]
+                b[3] |= reader.read(i32, 1) << 4; // bz[4]
+                r[1] |= reader.read(i32, 6); // rx[5:0]
+                g[2] |= reader.read(i32, 4); // gy[3:0]
+                g[1] |= reader.read(i32, 5); // gx[4:0]
+                b[3] |= reader.read(i32, 1); // bz[0]
+                g[3] |= reader.read(i32, 4); // gz[3:0]
+                b[1] |= reader.read(i32, 5); // bx[4:0]
+                b[3] |= reader.read(i32, 1) << 1; // bz[1]
+                b[2] |= reader.read(i32, 4); // by[3:0]
+                r[2] |= reader.read(i32, 6); // ry[5:0]
+                r[3] |= reader.read(i32, 6); // rz[5:0]
+                partition = reader.read(i32, 5); // d[4:0]
                 mode = 6;
             },
             // Mode 8
@@ -241,28 +241,28 @@ pub const BC6Block = extern struct {
                 // Partition indices: 46 bits
                 // Partition: 5 bits
                 // Color Endpoints: 72 bits (8555, 8666, 8555)
-                r[0] |= try reader.readBitsNoEof(i32, 8); // rw[7:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1); // bz[0]
-                b[2] |= try reader.readBitsNoEof(i32, 1) << 4; // by[4]
-                g[0] |= try reader.readBitsNoEof(i32, 8); // gw[7:0]
-                g[2] |= try reader.readBitsNoEof(i32, 1) << 5; // gy[5]
-                g[2] |= try reader.readBitsNoEof(i32, 1) << 4; // gy[4]
-                b[0] |= try reader.readBitsNoEof(i32, 8); // bw[7:0]
-                g[3] |= try reader.readBitsNoEof(i32, 1) << 5; // gz[5]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 4; // bz[4]
-                r[1] |= try reader.readBitsNoEof(i32, 5); // rx[4:0]
-                g[3] |= try reader.readBitsNoEof(i32, 1) << 4; // gz[4]
-                g[2] |= try reader.readBitsNoEof(i32, 4); // gy[3:0]
-                g[1] |= try reader.readBitsNoEof(i32, 6); // gx[5:0]
-                g[3] |= try reader.readBitsNoEof(i32, 4); // zx[3:0]
-                b[1] |= try reader.readBitsNoEof(i32, 5); // bx[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 1; // bz[1]
-                b[2] |= try reader.readBitsNoEof(i32, 4); // by[3:0]
-                r[2] |= try reader.readBitsNoEof(i32, 5); // ry[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 2; // bz[2]
-                r[3] |= try reader.readBitsNoEof(i32, 5); // rz[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 3; // bz[3]
-                partition = try reader.readBitsNoEof(i32, 5); // d[4:0]
+                r[0] |= reader.read(i32, 8); // rw[7:0]
+                b[3] |= reader.read(i32, 1); // bz[0]
+                b[2] |= reader.read(i32, 1) << 4; // by[4]
+                g[0] |= reader.read(i32, 8); // gw[7:0]
+                g[2] |= reader.read(i32, 1) << 5; // gy[5]
+                g[2] |= reader.read(i32, 1) << 4; // gy[4]
+                b[0] |= reader.read(i32, 8); // bw[7:0]
+                g[3] |= reader.read(i32, 1) << 5; // gz[5]
+                b[3] |= reader.read(i32, 1) << 4; // bz[4]
+                r[1] |= reader.read(i32, 5); // rx[4:0]
+                g[3] |= reader.read(i32, 1) << 4; // gz[4]
+                g[2] |= reader.read(i32, 4); // gy[3:0]
+                g[1] |= reader.read(i32, 6); // gx[5:0]
+                g[3] |= reader.read(i32, 4); // zx[3:0]
+                b[1] |= reader.read(i32, 5); // bx[4:0]
+                b[3] |= reader.read(i32, 1) << 1; // bz[1]
+                b[2] |= reader.read(i32, 4); // by[3:0]
+                r[2] |= reader.read(i32, 5); // ry[4:0]
+                b[3] |= reader.read(i32, 1) << 2; // bz[2]
+                r[3] |= reader.read(i32, 5); // rz[4:0]
+                b[3] |= reader.read(i32, 1) << 3; // bz[3]
+                partition = reader.read(i32, 5); // d[4:0]
                 mode = 7;
             },
             // Mode 9
@@ -270,28 +270,28 @@ pub const BC6Block = extern struct {
                 // Partition indices: 46 bits
                 // Partition: 5 bits
                 // Color Endpoints: 72 bits (8555, 8555, 8666)
-                r[0] |= try reader.readBitsNoEof(i32, 8); // rw[7:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 1; // bz[1]
-                b[2] |= try reader.readBitsNoEof(i32, 1) << 4; // by[4]
-                g[0] |= try reader.readBitsNoEof(i32, 8); // gw[7:0]
-                b[2] |= try reader.readBitsNoEof(i32, 1) << 5; // by[5]
-                g[2] |= try reader.readBitsNoEof(i32, 1) << 4; // gy[4]
-                b[0] |= try reader.readBitsNoEof(i32, 8); // bw[7:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 5; // bz[5]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 4; // bz[4]
-                r[1] |= try reader.readBitsNoEof(i32, 5); // bw[4:0]
-                g[3] |= try reader.readBitsNoEof(i32, 1) << 4; // gz[4]
-                g[2] |= try reader.readBitsNoEof(i32, 4); // gy[3:0]
-                g[1] |= try reader.readBitsNoEof(i32, 5); // gx[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1); // bz[0]
-                g[3] |= try reader.readBitsNoEof(i32, 4); // gz[3:0]
-                b[1] |= try reader.readBitsNoEof(i32, 6); // bx[5:0]
-                b[2] |= try reader.readBitsNoEof(i32, 4); // by[3:0]
-                r[2] |= try reader.readBitsNoEof(i32, 5); // ry[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 2; // bz[2]
-                r[3] |= try reader.readBitsNoEof(i32, 5); // rz[4:0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 3; // bz[3]
-                partition = try reader.readBitsNoEof(i32, 5); // d[4:0]
+                r[0] |= reader.read(i32, 8); // rw[7:0]
+                b[3] |= reader.read(i32, 1) << 1; // bz[1]
+                b[2] |= reader.read(i32, 1) << 4; // by[4]
+                g[0] |= reader.read(i32, 8); // gw[7:0]
+                b[2] |= reader.read(i32, 1) << 5; // by[5]
+                g[2] |= reader.read(i32, 1) << 4; // gy[4]
+                b[0] |= reader.read(i32, 8); // bw[7:0]
+                b[3] |= reader.read(i32, 1) << 5; // bz[5]
+                b[3] |= reader.read(i32, 1) << 4; // bz[4]
+                r[1] |= reader.read(i32, 5); // bw[4:0]
+                g[3] |= reader.read(i32, 1) << 4; // gz[4]
+                g[2] |= reader.read(i32, 4); // gy[3:0]
+                g[1] |= reader.read(i32, 5); // gx[4:0]
+                b[3] |= reader.read(i32, 1); // bz[0]
+                g[3] |= reader.read(i32, 4); // gz[3:0]
+                b[1] |= reader.read(i32, 6); // bx[5:0]
+                b[2] |= reader.read(i32, 4); // by[3:0]
+                r[2] |= reader.read(i32, 5); // ry[4:0]
+                b[3] |= reader.read(i32, 1) << 2; // bz[2]
+                r[3] |= reader.read(i32, 5); // rz[4:0]
+                b[3] |= reader.read(i32, 1) << 3; // bz[3]
+                partition = reader.read(i32, 5); // d[4:0]
                 mode = 8;
             },
             // Mode 10
@@ -299,30 +299,30 @@ pub const BC6Block = extern struct {
                 // Partition indices: 46 bits
                 // Partition: 5 bits
                 // Color Endpoints: 72 bits (6666, 6666, 6666)
-                r[0] |= try reader.readBitsNoEof(i32, 6); // rw[5:0]
-                g[3] |= try reader.readBitsNoEof(i32, 1) << 4; // gz[4]
-                b[3] |= try reader.readBitsNoEof(i32, 1); // bz[0]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 1; // bz[1]
-                b[2] |= try reader.readBitsNoEof(i32, 1) << 4; // by[4]
-                g[0] |= try reader.readBitsNoEof(i32, 6); // gw[5:0]
-                g[2] |= try reader.readBitsNoEof(i32, 1) << 5; // gy[5]
-                b[2] |= try reader.readBitsNoEof(i32, 1) << 5; // by[5]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 2; // bz[2]
-                g[2] |= try reader.readBitsNoEof(i32, 1) << 4; // gy[4]
-                b[0] |= try reader.readBitsNoEof(i32, 6); // bw[5:0]
-                g[3] |= try reader.readBitsNoEof(i32, 1) << 5; // gz[5]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 3; // bz[3]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 5; // bz[5]
-                b[3] |= try reader.readBitsNoEof(i32, 1) << 4; // bz[4]
-                r[1] |= try reader.readBitsNoEof(i32, 6); // rx[5:0]
-                g[2] |= try reader.readBitsNoEof(i32, 4); // gy[3:0]
-                g[1] |= try reader.readBitsNoEof(i32, 6); // gx[5:0]
-                g[3] |= try reader.readBitsNoEof(i32, 4); // gz[3:0]
-                b[1] |= try reader.readBitsNoEof(i32, 6); // bx[5:0]
-                b[2] |= try reader.readBitsNoEof(i32, 4); // by[3:0]
-                r[2] |= try reader.readBitsNoEof(i32, 6); // ry[5:0]
-                r[3] |= try reader.readBitsNoEof(i32, 6); // rz[5:0]
-                partition = try reader.readBitsNoEof(i32, 5); // d[4:0]
+                r[0] |= reader.read(i32, 6); // rw[5:0]
+                g[3] |= reader.read(i32, 1) << 4; // gz[4]
+                b[3] |= reader.read(i32, 1); // bz[0]
+                b[3] |= reader.read(i32, 1) << 1; // bz[1]
+                b[2] |= reader.read(i32, 1) << 4; // by[4]
+                g[0] |= reader.read(i32, 6); // gw[5:0]
+                g[2] |= reader.read(i32, 1) << 5; // gy[5]
+                b[2] |= reader.read(i32, 1) << 5; // by[5]
+                b[3] |= reader.read(i32, 1) << 2; // bz[2]
+                g[2] |= reader.read(i32, 1) << 4; // gy[4]
+                b[0] |= reader.read(i32, 6); // bw[5:0]
+                g[3] |= reader.read(i32, 1) << 5; // gz[5]
+                b[3] |= reader.read(i32, 1) << 3; // bz[3]
+                b[3] |= reader.read(i32, 1) << 5; // bz[5]
+                b[3] |= reader.read(i32, 1) << 4; // bz[4]
+                r[1] |= reader.read(i32, 6); // rx[5:0]
+                g[2] |= reader.read(i32, 4); // gy[3:0]
+                g[1] |= reader.read(i32, 6); // gx[5:0]
+                g[3] |= reader.read(i32, 4); // gz[3:0]
+                b[1] |= reader.read(i32, 6); // bx[5:0]
+                b[2] |= reader.read(i32, 4); // by[3:0]
+                r[2] |= reader.read(i32, 6); // ry[5:0]
+                r[3] |= reader.read(i32, 6); // rz[5:0]
+                partition = reader.read(i32, 5); // d[4:0]
                 mode = 9;
             },
             // Mode 11
@@ -330,12 +330,12 @@ pub const BC6Block = extern struct {
                 // Partition indices: 63 bits
                 // Partition: 0 bits
                 // Color Endpoints: 60 bits (10.10, 10.10, 10.10)
-                r[0] |= try reader.readBitsNoEof(i32, 10); // rw[9:0]
-                g[0] |= try reader.readBitsNoEof(i32, 10); // gw[9:0]
-                b[0] |= try reader.readBitsNoEof(i32, 10); // bw[9:0]
-                r[1] |= try reader.readBitsNoEof(i32, 10); // rx[9:0]
-                g[1] |= try reader.readBitsNoEof(i32, 10); // gx[9:0]
-                b[1] |= try reader.readBitsNoEof(i32, 10); // bx[9:0]
+                r[0] |= reader.read(i32, 10); // rw[9:0]
+                g[0] |= reader.read(i32, 10); // gw[9:0]
+                b[0] |= reader.read(i32, 10); // bw[9:0]
+                r[1] |= reader.read(i32, 10); // rx[9:0]
+                g[1] |= reader.read(i32, 10); // gx[9:0]
+                b[1] |= reader.read(i32, 10); // bx[9:0]
                 mode = 10;
             },
             // Mode 12
@@ -343,15 +343,15 @@ pub const BC6Block = extern struct {
                 // Partition indices: 63 bits
                 // Partition: 0 bits
                 // Color Endpoints: 60 bits (11.9, 11.9, 11.9)
-                r[0] |= try reader.readBitsNoEof(i32, 10); // rw[9:0]
-                g[0] |= try reader.readBitsNoEof(i32, 10); // gw[9:0]
-                b[0] |= try reader.readBitsNoEof(i32, 10); // bw[9:0]
-                r[1] |= try reader.readBitsNoEof(i32, 9); // rx[8:0]
-                r[0] |= try reader.readBitsNoEof(i32, 1) << 10; // rw[10]
-                g[1] |= try reader.readBitsNoEof(i32, 9); // gx[8:0]
-                g[0] |= try reader.readBitsNoEof(i32, 1) << 10; // gw[10]
-                b[1] |= try reader.readBitsNoEof(i32, 9); // bx[8:0]
-                b[0] |= try reader.readBitsNoEof(i32, 1) << 10; // bw[10]
+                r[0] |= reader.read(i32, 10); // rw[9:0]
+                g[0] |= reader.read(i32, 10); // gw[9:0]
+                b[0] |= reader.read(i32, 10); // bw[9:0]
+                r[1] |= reader.read(i32, 9); // rx[8:0]
+                r[0] |= reader.read(i32, 1) << 10; // rw[10]
+                g[1] |= reader.read(i32, 9); // gx[8:0]
+                g[0] |= reader.read(i32, 1) << 10; // gw[10]
+                b[1] |= reader.read(i32, 9); // bx[8:0]
+                b[0] |= reader.read(i32, 1) << 10; // bw[10]
                 mode = 11;
             },
             // Mode 13
@@ -359,15 +359,15 @@ pub const BC6Block = extern struct {
                 // Partition indices: 63 bits
                 // Partition: 0 bits
                 // Color Endpoints: 60 bits (12.8, 12.8, 12.8)
-                r[0] |= try reader.readBitsNoEof(i32, 10); // rw[9:0]
-                g[0] |= try reader.readBitsNoEof(i32, 10); // gw[9:0]
-                b[0] |= try reader.readBitsNoEof(i32, 10); // bw[9:0]
-                r[1] |= try reader.readBitsNoEof(i32, 8); // rx[7:0]
-                r[0] |= @as(i32, @bitReverse(try reader.readBitsNoEof(i2, 2))) << 10; // rx[10:11]
-                g[1] |= try reader.readBitsNoEof(i32, 8); // gx[7:0]
-                g[0] |= @as(i32, @bitReverse(try reader.readBitsNoEof(i2, 2))) << 10; // gx[10:11]
-                b[1] |= try reader.readBitsNoEof(i32, 8); // bx[7:0]
-                b[0] |= @as(i32, @bitReverse(try reader.readBitsNoEof(i2, 2))) << 10; // bx[10:11]
+                r[0] |= reader.read(i32, 10); // rw[9:0]
+                g[0] |= reader.read(i32, 10); // gw[9:0]
+                b[0] |= reader.read(i32, 10); // bw[9:0]
+                r[1] |= reader.read(i32, 8); // rx[7:0]
+                r[0] |= @as(i32, @bitReverse(reader.read(i2, 2))) << 10; // rx[10:11]
+                g[1] |= reader.read(i32, 8); // gx[7:0]
+                g[0] |= @as(i32, @bitReverse(reader.read(i2, 2))) << 10; // gx[10:11]
+                b[1] |= reader.read(i32, 8); // bx[7:0]
+                b[0] |= @as(i32, @bitReverse(reader.read(i2, 2))) << 10; // bx[10:11]
                 mode = 12;
             },
             // Mode 14
@@ -375,15 +375,15 @@ pub const BC6Block = extern struct {
                 // Partition indices: 63 bits
                 // Partition: 0 bits
                 // Color Endpoints: 60 bits (16.4, 16.4, 16.4)
-                r[0] |= try reader.readBitsNoEof(i32, 10); // rw[9:0]
-                g[0] |= try reader.readBitsNoEof(i32, 10); // gw[9:0]
-                b[0] |= try reader.readBitsNoEof(i32, 10); // bw[9:0]
-                r[1] |= try reader.readBitsNoEof(i32, 4); // rx[3:0]
-                r[0] |= @as(i32, @bitReverse(try reader.readBitsNoEof(i6, 6))) << 10; // rw[10:15]
-                g[1] |= try reader.readBitsNoEof(i32, 4); // gx[3:0]
-                g[0] |= @as(i32, @bitReverse(try reader.readBitsNoEof(i6, 6))) << 10; // gw[10:15]
-                b[1] |= try reader.readBitsNoEof(i32, 4); // bx[3:0]
-                b[0] |= @as(i32, @bitReverse(try reader.readBitsNoEof(i6, 6))) << 10; // bw[10:15]
+                r[0] |= reader.read(i32, 10); // rw[9:0]
+                g[0] |= reader.read(i32, 10); // gw[9:0]
+                b[0] |= reader.read(i32, 10); // bw[9:0]
+                r[1] |= reader.read(i32, 4); // rx[3:0]
+                r[0] |= @as(i32, @bitReverse(reader.read(i6, 6))) << 10; // rw[10:15]
+                g[1] |= reader.read(i32, 4); // gx[3:0]
+                g[0] |= @as(i32, @bitReverse(reader.read(i6, 6))) << 10; // gw[10:15]
+                b[1] |= reader.read(i32, 4); // bx[3:0]
+                b[0] |= @as(i32, @bitReverse(reader.read(i6, 6))) << 10; // bw[10:15]
                 mode = 13;
             },
             else => {
@@ -435,7 +435,7 @@ pub const BC6Block = extern struct {
                 else
                     partition_sets[@intCast(partition)][i][j];
 
-                var index_bits: u16 = if (mode >= 10) 4 else 3;
+                var index_bits: u8 = if (mode >= 10) 4 else 3;
 
                 if (partition_set & 0x80 != 0) {
                     index_bits -= 1;
@@ -443,7 +443,7 @@ pub const BC6Block = extern struct {
 
                 partition_set &= 0x01;
 
-                const index: i32 = try reader.readBitsNoEof(i32, index_bits);
+                const index: i32 = reader.read(i32, index_bits);
                 const ep_i = (partition_set * 2);
 
                 const final_r = finishUnquantize(interpolate(r[ep_i], r[ep_i + 1], weights, index), options.is_signed);
@@ -460,7 +460,7 @@ pub const BC6Block = extern struct {
         return texels;
     }
 
-    pub fn encodeBlock(raw_texels: [texel_count]TexelFormat, options: EncodeOptions) !BC6Block {
+    pub fn encodeBlock(raw_texels: [texel_count]TexelFormat, options: EncodeOptions) BC6Block {
         var encoder = BC6Enc.createEncoder(raw_texels, options);
         encoder.setupEncoder();
         encoder.compressBlock();

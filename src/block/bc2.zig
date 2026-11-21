@@ -18,8 +18,8 @@ pub const BC2Block = extern struct {
     alpha: u64 align(1),
     bc1_block: bc1.BC1Block align(1),
 
-    pub fn decodeBlock(self: *const BC2Block, _: DecodeOptions) ![texel_count]TexelFormat {
-        var texels = try self.bc1_block.decodeBlock(.{});
+    pub fn decodeBlock(self: *const BC2Block, _: DecodeOptions) [texel_count]TexelFormat {
+        var texels = self.bc1_block.decodeBlock(.{});
 
         var alpha_bits = self.alpha;
         inline for (0..texel_count) |i| {
@@ -31,7 +31,7 @@ pub const BC2Block = extern struct {
         return texels;
     }
 
-    pub fn encodeBlock(raw_texels: [texel_count]TexelFormat, _: EncodeOptions) !BC2Block {
+    pub fn encodeBlock(raw_texels: [texel_count]TexelFormat, _: EncodeOptions) BC2Block {
         var alpha_bits: u64 = 0;
         inline for (0..texel_count) |i| {
             const alpha4 = conversion.scaleBitWidth(raw_texels[i].a, u4);
@@ -40,7 +40,7 @@ pub const BC2Block = extern struct {
 
         return .{
             .alpha = alpha_bits,
-            .bc1_block = try bc1.BC1Block.encodeBlock(raw_texels, .{ .allow_alpha = false }),
+            .bc1_block = bc1.BC1Block.encodeBlock(raw_texels, .{ .allow_alpha = false }),
         };
     }
 };

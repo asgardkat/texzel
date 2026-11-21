@@ -34,7 +34,7 @@ pub const BC1Block = extern struct {
         a: u1,
     };
 
-    pub fn decodeBlock(self: *const BC1Block, _: DecodeOptions) ![texel_count]TexelFormat {
+    pub fn decodeBlock(self: *const BC1Block, _: DecodeOptions) [texel_count]TexelFormat {
         var solved_colors: [4]TexelFormat = undefined;
 
         inline for (0..2) |i| {
@@ -64,7 +64,7 @@ pub const BC1Block = extern struct {
         return mapped;
     }
 
-    pub fn encodeBlock(raw_texels: [texel_count]TexelFormat, options: EncodeOptions) !BC1Block {
+    pub fn encodeBlock(raw_texels: [texel_count]TexelFormat, options: EncodeOptions) BC1Block {
         // Quantize the texels to 5-6-5-1 format
         var texels: [texel_count]ColorWithAlphaBit = undefined;
         inline for (raw_texels, 0..) |texel, i| {

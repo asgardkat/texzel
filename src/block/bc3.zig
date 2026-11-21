@@ -20,9 +20,9 @@ pub const BC3Block = extern struct {
     bc4_block: bc4.BC4Block align(1),
     bc1_block: bc1.BC1Block align(1),
 
-    pub fn decodeBlock(self: *const BC3Block, _: DecodeOptions) ![texel_count]TexelFormat {
-        var texels = try self.bc1_block.decodeBlock(.{});
-        const alpha_texels = try self.bc4_block.decodeBlock(.{});
+    pub fn decodeBlock(self: *const BC3Block, _: DecodeOptions) [texel_count]TexelFormat {
+        var texels = self.bc1_block.decodeBlock(.{});
+        const alpha_texels = self.bc4_block.decodeBlock(.{});
 
         inline for (0..texel_count) |i| {
             texels[i].a = conversion.scaleBitWidth(alpha_texels[i].r, @FieldType(TexelFormat, "a"));
@@ -31,7 +31,7 @@ pub const BC3Block = extern struct {
         return texels;
     }
 
-    pub fn encodeBlock(raw_texels: [texel_count]TexelFormat, _: EncodeOptions) !BC3Block {
+    pub fn encodeBlock(raw_texels: [texel_count]TexelFormat, _: EncodeOptions) BC3Block {
         // Swizzle the alpha channel into the red channel for BC4 compression
 
         var alpha_in_red: [texel_count]R8U = undefined;
@@ -43,8 +43,8 @@ pub const BC3Block = extern struct {
 
         // Compress both blocks
         return .{
-            .bc4_block = try bc4.BC4Block.encodeBlock(alpha_in_red, .{}),
-            .bc1_block = try bc1.BC1Block.encodeBlock(raw_texels, .{ .allow_alpha = true }),
+            .bc4_block = bc4.BC4Block.encodeBlock(alpha_in_red, .{}),
+            .bc1_block = bc1.BC1Block.encodeBlock(raw_texels, .{ .allow_alpha = true }),
         };
     }
 };

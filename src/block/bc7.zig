@@ -22,26 +22,15 @@ pub const BC7Block = extern struct {
 
     data: [16]u8,
 
-    pub fn decodeBlock(self: *const BC7Block, _: DecodeOptions) ![texel_count]TexelFormat {
+    pub fn decodeBlock(self: *const BC7Block, _: DecodeOptions) [texel_count]TexelFormat {
         var texels: [texel_count]TexelFormat = @splat(TexelFormat{});
 
         var reader = BitReader.init(&self.data);
 
-        // Determine mode
-        var mode: u8 = 0;
-        while (true) {
-            const flag = try reader.readBitsNoEof(u1, 1);
-            if (flag == 0 and mode < 8) {
-                mode += 1;
-            } else {
-                break;
-            }
-        }
-
-        // Early exit for invalid modes
-        if (mode >= 8) {
-            return texels;
-        }
+        // The mode is the position of the lowest set bit in the first byte
+        const mode: u8 = @ctz(self.data[0]);
+        if (mode >= 8) return texels;
+        reader.bits >>= @intCast(mode + 1);
 
         var partition: u32 = 0;
         var num_partitions: u32 = 1;
@@ -50,15 +39,15 @@ pub const BC7Block = extern struct {
 
         if (mode == 0 or mode == 1 or mode == 2 or mode == 3 or mode == 7) {
             num_partitions = if (mode == 0 or mode == 2) 3 else 2;
-            partition = try reader.readBitsNoEof(u32, if (mode == 0) 4 else 6);
+            partition = reader.read(u32, if (mode == 0) 4 else 6);
         }
 
         const num_endpoints = num_partitions * 2;
 
         if (mode == 4 or mode == 5) {
-            rotation = try reader.readBitsNoEof(u32, 2);
+            rotation = reader.read(u32, 2);
             if (mode == 4) {
-                index_selection_bit = try reader.readBitsNoEof(u1, 1);
+                index_selection_bit = reader.read(u1, 1);
             }
         }
 
@@ -68,7 +57,7 @@ pub const BC7Block = extern struct {
         for (0..3) |i| {
             for (0..num_endpoints) |j| {
                 const bit_count = actual_bits_count[0][mode];
-                endpoints[j][i] = try reader.readBitsNoEof(u32, bit_count);
+                endpoints[j][i] = reader.read(u32, bit_count);
             }
         }
 
@@ -76,7 +65,7 @@ pub const BC7Block = extern struct {
         if (actual_bits_count[1][mode] != 0) {
             for (0..num_endpoints) |j| {
                 const bit_count = actual_bits_count[1][mode];
-                endpoints[j][3] = try reader.readBitsNoEof(u32, bit_count);
+                endpoints[j][3] = reader.read(u32, bit_count);
             }
         }
 
@@ -89,8 +78,8 @@ pub const BC7Block = extern struct {
             }
 
             if (mode == 1) {
-                const i = try reader.readBitsNoEof(u32, 1);
-                const j = try reader.readBitsNoEof(u32, 1);
+                const i = reader.read(u32, 1);
+                const j = reader.read(u32, 1);
 
                 // RGB component-wise insert pbits
                 for (0..3) |k| {
@@ -102,7 +91,7 @@ pub const BC7Block = extern struct {
             } else if (mode_has_p_bits & (@as(u8, 1) << @intCast(mode)) != 0) {
                 // Unique P-bit per endpoint
                 for (endpoints[0..num_endpoints]) |*endpoint| {
-                    const j = try reader.readBitsNoEof(u32, 1);
+                    const j = reader.read(u32, 1);
                     for (endpoint) |*e| {
                         e.* |= j;
                     }
@@ -135,13 +124,13 @@ pub const BC7Block = extern struct {
         }
 
         // Determine weights tables
-        const index_bits: u16 = switch (mode) {
+        const index_bits: u8 = switch (mode) {
             0, 1 => 3,
             6 => 4,
             else => 2,
         };
 
-        const index_bits2: u16 = switch (mode) {
+        const index_bits2: u8 = switch (mode) {
             4 => 3,
             5 => 2,
             else => 0,
@@ -177,7 +166,7 @@ pub const BC7Block = extern struct {
                     idx_bits -= 1;
                 }
 
-                indices[i][j] = try reader.readBitsNoEof(u32, idx_bits);
+                indices[i][j] = reader.read(u32, idx_bits);
             }
         }
 
@@ -201,7 +190,7 @@ pub const BC7Block = extern struct {
                     resolved.b = interpolate(endpoints[partition_idx * 2][2], endpoints[partition_idx * 2 + 1][2], weights, index);
                     resolved.a = interpolate(endpoints[partition_idx * 2][3], endpoints[partition_idx * 2 + 1][3], weights, index);
                 } else {
-                    const index2 = try reader.readBitsNoEof(u32, if (i | j == 0) index_bits2 - 1 else index_bits2);
+                    const index2 = reader.read(u32, if (i | j == 0) index_bits2 - 1 else index_bits2);
 
                     if (index_selection_bit == 0) {
                         resolved.r = interpolate(endpoints[partition_idx * 2][0], endpoints[partition_idx * 2 + 1][0], weights, index);
@@ -232,7 +221,7 @@ pub const BC7Block = extern struct {
         return texels;
     }
 
-    pub fn encodeBlock(raw_texels: [texel_count]TexelFormat, options: EncodeOptions) !BC7Block {
+    pub fn encodeBlock(raw_texels: [texel_count]TexelFormat, options: EncodeOptions) BC7Block {
         var encoder = BC7Enc.createEncoder(raw_texels, options);
         encoder.computeOpaqueError();
         encoder.compressBlock();
