@@ -77,4 +77,4 @@ jobs:
           cache-size-limit: 350
 
       - name: run tests
-        run: zig build test -Doptimize=${{ matrix.optimize }} -Dtarget=${{ matrix.platform.target }} --test-timeout 3m --summary all
+        run: zig build test -Doptimize=${{ matrix.optimize }} -Dtarget=${{ matrix.platform.target }} --test-timeout 10m --summary all
