@@ -1,32 +1,80 @@
-name: main ci
+name: ci
 
 on:
   push:
     branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
+  workflow_dispatch:
+
 concurrency:
   group: ${{ github.head_ref || github.run_id }}-${{ github.actor }}
   cancel-in-progress: true
+
 jobs:
-  build:
-    name: Build and test
+  lint:
+    name: check format
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v7
+
+      - name: install zig
+        uses: mlugg/setup-zig@v2
+
+      - name: check format
+        run: zig fmt --check .
+
+  test:
+    name: test | ${{ matrix.platform.target }}-${{ matrix.optimize }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{matrix.os}}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Install Zig
-        uses: mlugg/setup-zig@v2
-      - name: Check format
-        run: zig fmt --check .
-      - name: Build debug
-        run: zig build -Doptimize=Debug -p zig-out/debug
-      - name: Build release
-        run: zig build -Doptimize=ReleaseFast -p zig-out/release
-      - name: Run tests
-        run: zig build test
+        optimize: [Debug, ReleaseFast]
+        platform:
+          # Windows
+          - os: windows-latest
+            target: x86_64-windows-gnu
+          - os: windows-latest
+            target: x86-windows-gnu
+          - os: windows-latest
+            target: x86_64-windows-msvc
+          - os: windows-latest
+            target: x86-windows-msvc
+          - os: windows-11-arm
+            target: aarch64-windows-gnu
+          - os: windows-11-arm
+            target: aarch64-windows-msvc
 
+          # Linux
+          - os: ubuntu-latest
+            target: x86_64-linux-gnu
+          - os: ubuntu-latest
+            target: x86_64-linux-musl
+          - os: ubuntu-latest
+            target: x86-linux-gnu
+          - os: ubuntu-latest
+            target: x86-linux-musl
+          - os: ubuntu-24.04-arm
+            target: aarch64-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-linux-musl
+
+          # macOS
+          - os: macos-latest
+            target: aarch64-macos
+
+    runs-on: ${{ matrix.platform.os }}
+    timeout-minutes: 60
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v7
+
+      - name: install zig
+        uses: mlugg/setup-zig@v2
+        with:
+          cache-key: ${{ matrix.platform.target }}-${{ matrix.optimize }}-${{ hashFiles('build.zig.zon') }}
+          cache-size-limit: 350
+
+      - name: run tests
+        run: zig build test -Doptimize=${{ matrix.optimize }} -Dtarget=${{ matrix.platform.target }} --test-timeout 3m --summary all

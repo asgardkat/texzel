@@ -1,5 +1,9 @@
 # Texzel
 
+[![CI](https://img.shields.io/github/actions/workflow/status/asgardkat/texzel/main_ci.yml?branch=main&label=CI)](https://github.com/asgardkat/texzel/actions/workflows/main_ci.yml)
+[![License](https://img.shields.io/github/license/asgardkat/texzel)](https://github.com/asgardkat/texzel/blob/main/LICENSE)
+[![Zig](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Fasgardkat%2Ftexzel%2Fmain%2Fbuild.zig.zon&search=minimum_zig_version%5Cs%2A%3D%5Cs%2A%22%28%5B%5E%22%2B%5D%2B%29&replace=%241&label=zig&color=f7a41d&logo=zig&logoColor=white)](https://github.com/asgardkat/texzel/blob/main/build.zig.zon)
+
 Texzel is a pure Zig library for texture encoding/decoding (compression/decompression) with no dependencies.
 
 It is currently focused on the BCn codecs as well as converting between different raw pixel formats.
