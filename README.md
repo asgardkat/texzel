@@ -29,6 +29,25 @@ Texzel does not currently support file formats, as such you must provide raw buf
 
 Contributions are very welcome!
 
+## Benchmarks
+`zig build bench -Doptimize=ReleaseFast` times texzel's decoders against [bcdec](https://github.com/iOrange/bcdec) on the same files and checks the output matches. Encoders are timed too, and their output is decoded by bcdec and scored against the source image.
+
+bcdec is only fetched when you run the bench, so it isn't a dependency of the library.
+
+The ratio is texzel's time divided by bcdec's, so lower is better and 1.0x means the same speed. The goal is parity.
+
+| Decode | Ratio | Output vs bcdec |
+|---|---|---|
+| BC1 | 1.1x to 1.6x | within 1 |
+| BC2 | ~1.3x | within 1 |
+| BC3 | 1.1x to 1.3x | within 1 |
+| BC4 | ~1.1x | identical |
+| BC5 | ~0.95x | identical |
+| BC6 | ~1.3x | identical |
+| BC7 | ~0.8x | identical |
+
+BC1 to BC3 can be off by 1 because texzel widens the 5:6:5 endpoints to 8 bits before blending the in-between colors, and bcdec blends first. Both are within what the format allows. The 1.6x BC1 case is a 500x501 image with lots of partial edge blocks.
+
 ## Adding to your project
 Texzel tracks Zig master, see `minimum_zig_version` in [build.zig.zon](build.zig.zon) for the version it's tested against.
 
@@ -99,6 +118,11 @@ defer new_raw_image.deinit();
 const new_raw_buffer = new_raw_image.asBuffer();
 _ = new_raw_buffer; // Do something
 ```
+
+## Third Party
+The BC6 and BC7 code is based on [bcdec](https://github.com/iOrange/bcdec) and [block_compression](https://github.com/hasenbanck/block_compression), and the bench builds bcdec to compare against. The test images are listed with their licenses too.
+
+See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for the full notices.
 
 ## License
 Texzel is licensed under the [MIT License](LICENSE).

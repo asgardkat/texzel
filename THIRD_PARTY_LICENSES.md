@@ -21,7 +21,7 @@ Zig Mascots (Ziggy, Zero): Attribution 4.0 International (CC BY 4.0).
 ## Software Licenses
 
 ### ziglang
-https://github.com/ziglang/zig
+https://codeberg.org/ziglang/zig
 ```
 The MIT License (Expat)
 
@@ -71,6 +71,8 @@ SOFTWARE.
 
 ### bcdec
 https://github.com/iOrange/bcdec
+
+BC6 and BC7 decoding are based on it, and `zig build bench` builds it to compare against.
 
 ```
 Sergii "iOrange" Kudlai

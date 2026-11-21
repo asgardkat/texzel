@@ -4,7 +4,13 @@
     .fingerprint = 0xdbc0c12d58580bdf,
     .minimum_zig_version = "0.18.0-dev.1260+833623422",
 
-    .dependencies = .{},
+    .dependencies = .{
+        .bcdec = .{
+            .url = "git+https://github.com/iOrange/bcdec#80859ed3b7afb1c527a2a99d70c61457bea72d0c",
+            .hash = "N-V-__8AANQ5KABD4SDtEbhDR81Z-8XmOeJ_qOXorg5AN-NG",
+            .lazy = true,
+        },
+    },
 
     .paths = .{
         ".gitignore",
@@ -12,6 +18,7 @@
         "build.zig",
         "build.zig.zon",
         "src",
+        "bench",
         "resources",
         "LICENSE",
         "THIRD_PARTY_LICENSES.md",

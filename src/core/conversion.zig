@@ -101,12 +101,9 @@ fn convertField(value: anytype, comptime Target: type) Target {
     };
 }
 
-/// Scales an integer from one bit width to another, preserving relative magnitude.
+/// Scales an integer from one bit width to another so 0 stays 0 and max stays max.
 ///
-/// `source_value` is the value to be scaled.
-/// `TargetType` is the target integer type.
-///
-/// This function is useful for converting color values between different bit depths.
+/// Rounds to the nearest value, so `u5` 30 becomes `u8` 247 like the BCn formats expect.
 pub fn scaleBitWidth(source_value: anytype, comptime TargetType: type) TargetType {
     const SourceType = @TypeOf(source_value);
 
@@ -118,11 +115,9 @@ pub fn scaleBitWidth(source_value: anytype, comptime TargetType: type) TargetTyp
     const target_max = std.math.maxInt(TargetType);
 
     if (SourceType == TargetType) return source_value;
-    if (source_value == 0) return 0;
-    if (source_value == source_max) return target_max;
 
     const Wide = @Int(.unsigned, @bitSizeOf(SourceType) + @bitSizeOf(TargetType) + 1);
-    return @intCast(@as(Wide, source_value) * (@as(Wide, target_max) + 1) / (@as(Wide, source_max) + 1));
+    return @intCast((@as(Wide, source_value) * target_max + source_max / 2) / source_max);
 }
 
 test convertTexel {
@@ -138,8 +133,8 @@ test convertTexel {
 
         const expected = pixel_formats.RGBA16U{
             .r = 65535,
-            .g = 32768,
-            .b = 16384,
+            .g = 32896,
+            .b = 16448,
             .a = 0,
         };
 
@@ -244,17 +239,13 @@ test convertTexelWithSwizzle {
 }
 
 test scaleBitWidth {
-    {
-        const input: u8 = 255;
-        const output = scaleBitWidth(input, u16);
-        try std.testing.expectEqual(65535, output);
-    }
-
-    {
-        const input: u8 = 128;
-        const output = scaleBitWidth(input, u16);
-        try std.testing.expectEqual(32768, output);
-    }
+    try std.testing.expectEqual(65535, scaleBitWidth(@as(u8, 255), u16));
+    try std.testing.expectEqual(32896, scaleBitWidth(@as(u8, 128), u16));
+    try std.testing.expectEqual(247, scaleBitWidth(@as(u5, 30), u8));
+    try std.testing.expectEqual(238, scaleBitWidth(@as(u4, 14), u8));
+    try std.testing.expectEqual(30, scaleBitWidth(@as(u8, 247), u5));
+    try std.testing.expectEqual(0, scaleBitWidth(@as(u8, 4), u5));
+    try std.testing.expectEqual(1, scaleBitWidth(@as(u8, 5), u5));
 }
 
 test convertTexels {

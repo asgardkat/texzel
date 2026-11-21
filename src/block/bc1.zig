@@ -21,10 +21,11 @@ pub const BC1Block = extern struct {
     colors: [2]Color align(1),
     indices: u32 align(1),
 
+    // 5:6:5 with blue in the low bits
     const Color = bitpack struct(u16) {
-        r: u5,
-        g: u6,
         b: u5,
+        g: u6,
+        r: u5,
     };
 
     const ColorWithAlphaBit = struct {
@@ -35,6 +36,11 @@ pub const BC1Block = extern struct {
     };
 
     pub fn decodeBlock(self: *const BC1Block, _: DecodeOptions) [texel_count]TexelFormat {
+        return self.decodeColors(false);
+    }
+
+    /// BC2 and BC3 color blocks always use the four color mode, whatever order the endpoints are in.
+    pub fn decodeColors(self: *const BC1Block, four_color_only: bool) [texel_count]TexelFormat {
         var solved_colors: [4]TexelFormat = undefined;
 
         inline for (0..2) |i| {
@@ -45,7 +51,7 @@ pub const BC1Block = extern struct {
         const color0_bits = @as(u16, @bitCast(self.colors[0]));
         const color1_bits = @as(u16, @bitCast(self.colors[1]));
 
-        if (color0_bits > color1_bits) {
+        if (four_color_only or color0_bits > color1_bits) {
             solved_colors[2] = helpers.mixStruct(solved_colors[0], solved_colors[1], 2, 1);
             solved_colors[3] = helpers.mixStruct(solved_colors[0], solved_colors[1], 1, 2);
         } else {
@@ -190,13 +196,13 @@ pub const BC1Block = extern struct {
 };
 
 test "bc1 decode" {
-    try testing.expectDecodeHash(.bc1, RGBA8U, "ziggy.bc1", .{ .width = 512, .height = 512 }, .{}, 0x08A22A5C);
-    try testing.expectDecodeHash(.bc1, RGBA8U, "zero.bc1", .{ .width = 500, .height = 501 }, .{}, 0xC1F2088B);
-    try testing.expectDecodeHash(.bc1, RGBA8U, "ziggy.bc1a", .{ .width = 512, .height = 512 }, .{}, 0xE4CDA5D6);
-    try testing.expectDecodeHash(.bc1, RGBA8U, "ziggy.bc1n", .{ .width = 512, .height = 512 }, .{}, 0xB44C6E1E);
+    try testing.expectDecodeHash(.bc1, RGBA8U, "ziggy.bc1", .{ .width = 512, .height = 512 }, .{}, 0x2FF343FE);
+    try testing.expectDecodeHash(.bc1, RGBA8U, "zero.bc1", .{ .width = 500, .height = 501 }, .{}, 0xC47FF2F7);
+    try testing.expectDecodeHash(.bc1, RGBA8U, "ziggy.bc1a", .{ .width = 512, .height = 512 }, .{}, 0x27616E8F);
+    try testing.expectDecodeHash(.bc1, RGBA8U, "ziggy.bc1n", .{ .width = 512, .height = 512 }, .{}, 0x19A7018B);
 }
 
 test "bc1 encode" {
-    try testing.expectEncodeHash(.bc1, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .{}, 0x05EBD455);
-    try testing.expectEncodeHash(.bc1, RGBA8U, "zero.rgba", .{ .width = 500, .height = 501 }, .{}, 0x250BF9E6);
+    try testing.expectEncodeHash(.bc1, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .{}, 0x2D314F98);
+    try testing.expectEncodeHash(.bc1, RGBA8U, "zero.rgba", .{ .width = 500, .height = 501 }, .{}, 0xB447D17D);
 }

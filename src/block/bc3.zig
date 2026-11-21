@@ -21,7 +21,7 @@ pub const BC3Block = extern struct {
     bc1_block: bc1.BC1Block align(1),
 
     pub fn decodeBlock(self: *const BC3Block, _: DecodeOptions) [texel_count]TexelFormat {
-        var texels = self.bc1_block.decodeBlock(.{});
+        var texels = self.bc1_block.decodeColors(true);
         const alpha_texels = self.bc4_block.decodeBlock(.{});
 
         inline for (0..texel_count) |i| {
@@ -44,17 +44,17 @@ pub const BC3Block = extern struct {
         // Compress both blocks
         return .{
             .bc4_block = bc4.BC4Block.encodeBlock(alpha_in_red, .{}),
-            .bc1_block = bc1.BC1Block.encodeBlock(raw_texels, .{ .allow_alpha = true }),
+            .bc1_block = bc1.BC1Block.encodeBlock(raw_texels, .{ .allow_alpha = false }),
         };
     }
 };
 
 test "bc3 decode" {
-    try testing.expectDecodeHash(.bc3, RGBA8U, "ziggy.bc3", .{ .width = 512, .height = 512 }, .{}, 0xA06DA43E);
-    try testing.expectDecodeHash(.bc3, RGBA8U, "alpha_gradient.bc3", .{ .width = 960, .height = 480 }, .{}, 0xD4543717);
+    try testing.expectDecodeHash(.bc3, RGBA8U, "ziggy.bc3", .{ .width = 512, .height = 512 }, .{}, 0x873CCD9C);
+    try testing.expectDecodeHash(.bc3, RGBA8U, "alpha_gradient.bc3", .{ .width = 960, .height = 480 }, .{}, 0x0E0A0543);
 }
 
 test "bc3 encode" {
-    try testing.expectEncodeHash(.bc3, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .{}, 0x19AF3971);
-    try testing.expectEncodeHash(.bc3, RGBA8U, "alpha_gradient.rgba", .{ .width = 960, .height = 480 }, .{}, 0x8211395E);
+    try testing.expectEncodeHash(.bc3, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .{}, 0xB4E3E1F2);
+    try testing.expectEncodeHash(.bc3, RGBA8U, "alpha_gradient.rgba", .{ .width = 960, .height = 480 }, .{}, 0x0328489B);
 }

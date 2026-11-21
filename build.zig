@@ -37,24 +37,47 @@ pub fn build(b: *std.Build) void {
     const docs_step = b.step("docs", "Install docs");
     docs_step.dependOn(&install_docs.step);
 
-    // Benchmarks
+    // Benchmarks against bcdec. It's lazy and tied to this step, so only `zig build bench` fetches it.
+    const bench_step = b.step("bench", "Compare texzel against bcdec");
+    const bench_mod = b.createModule(.{
+        .root_source_file = b.path("bench/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "texzel", .module = texzel_mod },
+        },
+    });
+    if (b.dependencyStep(bench_step, "bcdec", .{})) |dep| {
+        bench_mod.addImport("bcdec", bcdec.cApi(b, dep, target, optimize));
+    }
+
     const bench_exe = b.addExecutable(.{
         .name = "texzel_bench",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/bench.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{
-                .{ .name = "texzel", .module = texzel_mod },
-            },
-        }),
+        .root_module = bench_mod,
     });
-    b.installArtifact(bench_exe);
-
     const run_bench = b.addRunArtifact(bench_exe);
-    run_bench.step.dependOn(b.getInstallStep());
     run_bench.addPassthruArgs();
-
-    const bench_step = b.step("bench", "Run the Texzel benchmarks");
     bench_step.dependOn(&run_bench.step);
 }
+
+/// bcdec, a header only BCn decoder. Just the bench uses it.
+const bcdec = struct {
+    fn cApi(b: *std.Build, dep: *std.Build.Dependency, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+        const t = b.addTranslateC(.{
+            .root_source_file = dep.path("bcdec.h"),
+            .target = target,
+            .optimize = optimize,
+        });
+        const mod = t.createModule();
+        mod.addIncludePath(dep.path(""));
+        mod.addCSourceFile(.{
+            .file = b.path("bench/bcdec.c"),
+            .flags = &.{
+                "-std=c99",
+                // It sign extends with shifts that UBSan traps on
+                "-fno-sanitize=undefined",
+            },
+        });
+        return mod;
+    }
+};
