@@ -1,452 +1,131 @@
 const std = @import("std");
 const texzel = @import("texzel");
 
+const Dimensions = texzel.core.Dimensions;
+const R8U = texzel.pixel_formats.R8U;
+const RG8U = texzel.pixel_formats.RG8U;
+const RGBA8U = texzel.pixel_formats.RGBA8U;
+const RGBA16F = texzel.pixel_formats.RGBA16F;
+
 pub const std_options: std.Options = .{
     .log_level = .info,
 };
 
-pub fn main() !void {
-    const allocator = std.heap.smp_allocator;
+const ziggy: Dimensions = .{ .width = 512, .height = 512 };
+const zero: Dimensions = .{ .width = 500, .height = 501 };
+const gradient: Dimensions = .{ .width = 960, .height = 480 };
+const night: Dimensions = .{ .width = 1024, .height = 512 };
 
-    try benchDecode(
-        allocator,
-        1000,
-        "resources/ziggy.bc1",
-        texzel.core.Dimensions{ .width = 512, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc1,
-        .{},
-        "",
-    );
+pub fn main(init: std.process.Init) !void {
+    const b: Bench = .{ .gpa = init.gpa, .io = init.io };
 
-    try benchDecode(
-        allocator,
-        1000,
-        "resources/zero.bc1",
-        texzel.core.Dimensions{ .width = 500, .height = 501 },
-        texzel.pixel_formats.RGBA8U,
-        .bc1,
-        .{},
-        "",
-    );
+    try b.decode(.bc1, RGBA8U, "ziggy.bc1", ziggy, 1000, "");
+    try b.decode(.bc1, RGBA8U, "zero.bc1", zero, 1000, "");
+    try b.decode(.bc1, RGBA8U, "ziggy.bc1a", ziggy, 1000, "");
+    try b.decode(.bc2, RGBA8U, "ziggy.bc2", ziggy, 1000, "");
+    try b.decode(.bc2, RGBA8U, "alpha_gradient.bc2", gradient, 1000, "");
+    try b.decode(.bc3, RGBA8U, "ziggy.bc3", ziggy, 1000, "");
+    try b.decode(.bc3, RGBA8U, "alpha_gradient.bc3", gradient, 1000, "");
+    try b.decode(.bc4, R8U, "ziggy.bc4", ziggy, 1000, "");
+    try b.decode(.bc5, RG8U, "ziggy.bc5", ziggy, 1000, "");
+    try b.decode(.bc6, RGBA16F, "night.bc6u", night, 100, "");
+    try b.decode(.bc6, RGBA16F, "night.bc6s", night, 100, "");
+    try b.decode(.bc7, RGBA8U, "ziggy.bc7", ziggy, 100, "");
+    try b.decode(.bc7, RGBA8U, "alpha_gradient.bc7", gradient, 100, "");
 
-    try benchDecode(
-        allocator,
-        1000,
-        "resources/ziggy.bc1a",
-        texzel.core.Dimensions{ .width = 512, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc1,
-        .{},
-        "",
-    );
-
-    try benchDecode(
-        allocator,
-        1000,
-        "resources/ziggy.bc2",
-        texzel.core.Dimensions{ .width = 512, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc2,
-        .{},
-        "",
-    );
-
-    try benchDecode(
-        allocator,
-        1000,
-        "resources/alpha_gradient.bc2",
-        texzel.core.Dimensions{ .width = 960, .height = 480 },
-        texzel.pixel_formats.RGBA8U,
-        .bc2,
-        .{},
-        "",
-    );
-
-    try benchDecode(
-        allocator,
-        1000,
-        "resources/ziggy.bc3",
-        texzel.core.Dimensions{ .width = 512, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc3,
-        .{},
-        "",
-    );
-
-    try benchDecode(
-        allocator,
-        1000,
-        "resources/alpha_gradient.bc3",
-        texzel.core.Dimensions{ .width = 960, .height = 480 },
-        texzel.pixel_formats.RGBA8U,
-        .bc3,
-        .{},
-        "",
-    );
-
-    try benchDecode(
-        allocator,
-        1000,
-        "resources/ziggy.bc4",
-        texzel.core.Dimensions{ .width = 512, .height = 512 },
-        texzel.pixel_formats.R8U,
-        .bc4,
-        .{},
-        "",
-    );
-
-    try benchDecode(
-        allocator,
-        1000,
-        "resources/ziggy.bc5",
-        texzel.core.Dimensions{ .width = 512, .height = 512 },
-        texzel.pixel_formats.RG8U,
-        .bc5,
-        .{},
-        "",
-    );
-
-    try benchDecode(
-        allocator,
-        100,
-        "resources/night.bc6u",
-        texzel.core.Dimensions{ .width = 1024, .height = 512 },
-        texzel.pixel_formats.RGBA16F,
-        .bc6,
-        .{},
-        "",
-    );
-
-    try benchDecode(
-        allocator,
-        100,
-        "resources/night.bc6s",
-        texzel.core.Dimensions{ .width = 1024, .height = 512 },
-        texzel.pixel_formats.RGBA16F,
-        .bc6,
-        .{},
-        "",
-    );
-
-    try benchDecode(
-        allocator,
-        100,
-        "resources/ziggy.bc7",
-        texzel.core.Dimensions{ .width = 512, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc7,
-        .{},
-        "",
-    );
-
-    try benchDecode(
-        allocator,
-        100,
-        "resources/alpha_gradient.bc7",
-        texzel.core.Dimensions{ .width = 960, .height = 480 },
-        texzel.pixel_formats.RGBA8U,
-        .bc7,
-        .{},
-        "",
-    );
-
-    try benchEncode(
-        allocator,
-        1000,
-        "resources/ziggy.rgba",
-        texzel.core.Dimensions{ .width = 512, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc1,
-        .{},
-        "",
-    );
-
-    try benchEncode(
-        allocator,
-        100,
-        "resources/night.rgba",
-        texzel.core.Dimensions{ .width = 1024, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc1,
-        .{},
-        "",
-    );
-
-    try benchEncode(
-        allocator,
-        1000,
-        "resources/ziggy.rgba",
-        texzel.core.Dimensions{ .width = 512, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc2,
-        .{},
-        "",
-    );
-
-    try benchEncode(
-        allocator,
-        100,
-        "resources/alpha_gradient.rgba",
-        texzel.core.Dimensions{ .width = 960, .height = 480 },
-        texzel.pixel_formats.RGBA8U,
-        .bc2,
-        .{},
-        "",
-    );
-
-    try benchEncode(
-        allocator,
-        100,
-        "resources/night.rgba",
-        texzel.core.Dimensions{ .width = 1024, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc2,
-        .{},
-        "",
-    );
-
-    try benchEncode(
-        allocator,
-        1000,
-        "resources/ziggy.rgba",
-        texzel.core.Dimensions{ .width = 512, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc3,
-        .{},
-        "",
-    );
-
-    try benchEncode(
-        allocator,
-        100,
-        "resources/alpha_gradient.rgba",
-        texzel.core.Dimensions{ .width = 960, .height = 480 },
-        texzel.pixel_formats.RGBA8U,
-        .bc3,
-        .{},
-        "",
-    );
-
-    try benchEncode(
-        allocator,
-        100,
-        "resources/night.rgba",
-        texzel.core.Dimensions{ .width = 1024, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc3,
-        .{},
-        "",
-    );
-
-    try benchEncode(
-        allocator,
-        1000,
-        "resources/ziggy.r",
-        texzel.core.Dimensions{ .width = 512, .height = 512 },
-        texzel.pixel_formats.R8U,
-        .bc4,
-        .{},
-        "",
-    );
-
-    try benchEncode(
-        allocator,
-        1000,
-        "resources/ziggy.rg",
-        texzel.core.Dimensions{ .width = 512, .height = 512 },
-        texzel.pixel_formats.RG8U,
-        .bc5,
-        .{},
-        "",
-    );
-
-    try benchEncode(
-        allocator,
-        1,
-        "resources/night.rgba16f",
-        texzel.core.Dimensions{ .width = 1024, .height = 512 },
-        texzel.pixel_formats.RGBA16F,
-        .bc6,
-        .fast,
-        "Fast",
-    );
-
-    try benchEncode(
-        allocator,
-        1,
-        "resources/night.rgba16f",
-        texzel.core.Dimensions{ .width = 1024, .height = 512 },
-        texzel.pixel_formats.RGBA16F,
-        .bc6,
-        .basic,
-        "Basic",
-    );
-
-    try benchEncode(
-        allocator,
-        1,
-        "resources/night.rgba16f",
-        texzel.core.Dimensions{ .width = 1024, .height = 512 },
-        texzel.pixel_formats.RGBA16F,
-        .bc6,
-        .slow,
-        "Slow",
-    );
-
-    try benchEncode(
-        allocator,
-        1,
-        "resources/night.rgba",
-        texzel.core.Dimensions{ .width = 1024, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc7,
-        .opaque_fast,
-        "Fast Opaque",
-    );
-
-    try benchEncode(
-        allocator,
-        1,
-        "resources/night.rgba",
-        texzel.core.Dimensions{ .width = 1024, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc7,
-        .opaque_fast,
-        "Basic Opaque",
-    );
-
-    try benchEncode(
-        allocator,
-        1,
-        "resources/night.rgba",
-        texzel.core.Dimensions{ .width = 1024, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc7,
-        .opaque_fast,
-        "Slow Opaque",
-    );
-
-    try benchEncode(
-        allocator,
-        1,
-        "resources/ziggy.rgba",
-        texzel.core.Dimensions{ .width = 512, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc7,
-        .alpha_fast,
-        "Fast Alpha",
-    );
-
-    try benchEncode(
-        allocator,
-        1,
-        "resources/ziggy.rgba",
-        texzel.core.Dimensions{ .width = 512, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc7,
-        .alpha_basic,
-        "Basic Alpha",
-    );
-
-    try benchEncode(
-        allocator,
-        1,
-        "resources/ziggy.rgba",
-        texzel.core.Dimensions{ .width = 512, .height = 512 },
-        texzel.pixel_formats.RGBA8U,
-        .bc7,
-        .alpha_slow,
-        "Slow Alpha",
-    );
-
-    try benchEncode(
-        allocator,
-        1,
-        "resources/alpha_gradient.rgba",
-        texzel.core.Dimensions{ .width = 960, .height = 480 },
-        texzel.pixel_formats.RGBA8U,
-        .bc7,
-        .alpha_fast,
-        "Fast Alpha",
-    );
-
-    try benchEncode(
-        allocator,
-        1,
-        "resources/alpha_gradient.rgba",
-        texzel.core.Dimensions{ .width = 960, .height = 480 },
-        texzel.pixel_formats.RGBA8U,
-        .bc7,
-        .alpha_basic,
-        "Basic Alpha",
-    );
-
-    try benchEncode(
-        allocator,
-        1,
-        "resources/alpha_gradient.rgba",
-        texzel.core.Dimensions{ .width = 960, .height = 480 },
-        texzel.pixel_formats.RGBA8U,
-        .bc7,
-        .alpha_slow,
-        "Slow Alpha",
-    );
+    try b.encode(.bc1, RGBA8U, "ziggy.rgba", ziggy, 1000, "");
+    try b.encode(.bc1, RGBA8U, "night.rgba", night, 100, "");
+    try b.encode(.bc2, RGBA8U, "ziggy.rgba", ziggy, 1000, "");
+    try b.encode(.bc2, RGBA8U, "alpha_gradient.rgba", gradient, 100, "");
+    try b.encode(.bc2, RGBA8U, "night.rgba", night, 100, "");
+    try b.encode(.bc3, RGBA8U, "ziggy.rgba", ziggy, 1000, "");
+    try b.encode(.bc3, RGBA8U, "alpha_gradient.rgba", gradient, 100, "");
+    try b.encode(.bc3, RGBA8U, "night.rgba", night, 100, "");
+    try b.encode(.bc4, R8U, "ziggy.r", ziggy, 1000, "");
+    try b.encode(.bc5, RG8U, "ziggy.rg", ziggy, 1000, "");
+    try b.encode(.bc6, RGBA16F, "night.rgba16f", night, 1, "fast");
+    try b.encode(.bc6, RGBA16F, "night.rgba16f", night, 1, "basic");
+    try b.encode(.bc6, RGBA16F, "night.rgba16f", night, 1, "slow");
+    try b.encode(.bc7, RGBA8U, "night.rgba", night, 1, "opaque_fast");
+    try b.encode(.bc7, RGBA8U, "night.rgba", night, 1, "opaque_basic");
+    try b.encode(.bc7, RGBA8U, "night.rgba", night, 1, "opaque_slow");
+    try b.encode(.bc7, RGBA8U, "ziggy.rgba", ziggy, 1, "alpha_fast");
+    try b.encode(.bc7, RGBA8U, "ziggy.rgba", ziggy, 1, "alpha_basic");
+    try b.encode(.bc7, RGBA8U, "ziggy.rgba", ziggy, 1, "alpha_slow");
+    try b.encode(.bc7, RGBA8U, "alpha_gradient.rgba", gradient, 1, "alpha_fast");
+    try b.encode(.bc7, RGBA8U, "alpha_gradient.rgba", gradient, 1, "alpha_basic");
+    try b.encode(.bc7, RGBA8U, "alpha_gradient.rgba", gradient, 1, "alpha_slow");
 }
 
-fn benchDecode(
-    allocator: std.mem.Allocator,
-    repeat: usize,
-    path: []const u8,
-    dimensions: texzel.core.Dimensions,
-    comptime PixelFormat: anytype,
-    comptime codec: texzel.Codecs,
-    options: codec.blockType().DecodeOptions,
-    comptime notes: []const u8,
-) !void {
-    const file = try std.fs.cwd().openFile(path, .{ .mode = .read_only });
-    defer file.close();
+const Bench = struct {
+    gpa: std.mem.Allocator,
+    io: std.Io,
 
-    const read_result = try file.readToEndAlloc(allocator, 5 << 20);
-    defer allocator.free(read_result);
+    /// `preset` names one of the codec's option presets, or "" for the default options.
+    fn decode(
+        b: Bench,
+        comptime codec: texzel.Codecs,
+        comptime PixelFormat: type,
+        name: []const u8,
+        dimensions: Dimensions,
+        repeat: usize,
+        comptime preset: []const u8,
+    ) !void {
+        const data = try b.readResource(name);
+        defer b.gpa.free(data);
 
-    const start_time = std.time.milliTimestamp();
-
-    for (0..repeat) |_| {
-        const decompress_result = try texzel.decode(allocator, codec, PixelFormat, dimensions, read_result, options);
-        defer decompress_result.deinit();
+        const options = presetOptions(codec.blockType().DecodeOptions, preset);
+        const start = std.Io.Timestamp.now(b.io, .awake);
+        for (0..repeat) |_| {
+            const image = try texzel.decode(b.gpa, codec, PixelFormat, dimensions, data, options);
+            image.deinit();
+        }
+        report("decode", codec, preset, repeat, name, start.untilNow(b.io, .awake));
     }
 
-    const end_time = std.time.milliTimestamp();
-    std.log.info("Ran {s}{s} decode x {d} on {s} in {d}ms", .{ @tagName(codec), if (notes.len > 0) " (" ++ notes ++ ")" else "", repeat, path, end_time - start_time });
+    fn encode(
+        b: Bench,
+        comptime codec: texzel.Codecs,
+        comptime PixelFormat: type,
+        name: []const u8,
+        dimensions: Dimensions,
+        repeat: usize,
+        comptime preset: []const u8,
+    ) !void {
+        const data = try b.readResource(name);
+        defer b.gpa.free(data);
+
+        const image = try texzel.rawImageFromBuffer(b.gpa, PixelFormat, dimensions, data);
+        defer image.deinit();
+
+        const options = presetOptions(codec.blockType().EncodeOptions, preset);
+        const start = std.Io.Timestamp.now(b.io, .awake);
+        for (0..repeat) |_| {
+            const compressed = try texzel.encode(b.gpa, codec, PixelFormat, image, options);
+            b.gpa.free(compressed);
+        }
+        report("encode", codec, preset, repeat, name, start.untilNow(b.io, .awake));
+    }
+
+    fn readResource(b: Bench, name: []const u8) ![]u8 {
+        var path_buf: [256]u8 = undefined;
+        const path = try std.fmt.bufPrint(&path_buf, "resources/{s}", .{name});
+        return std.Io.Dir.cwd().readFileAlloc(b.io, path, b.gpa, .limited(64 << 20));
+    }
+};
+
+fn presetOptions(comptime Options: type, comptime preset: []const u8) Options {
+    return if (preset.len == 0) .{} else @field(Options, preset);
 }
 
-fn benchEncode(
-    allocator: std.mem.Allocator,
-    repeat: usize,
-    path: []const u8,
-    dimensions: texzel.core.Dimensions,
-    comptime PixelFormat: anytype,
+fn report(
+    comptime action: []const u8,
     comptime codec: texzel.Codecs,
-    options: codec.blockType().EncodeOptions,
-    comptime notes: []const u8,
-) !void {
-    const file = try std.fs.cwd().openFile(path, .{ .mode = .read_only });
-    defer file.close();
-
-    const read_result = try file.readToEndAlloc(allocator, 5 << 20);
-    defer allocator.free(read_result);
-
-    const rgba_image = try texzel.rawImageFromBuffer(allocator, PixelFormat, dimensions, read_result);
-    defer rgba_image.deinit();
-
-    const start_time = std.time.milliTimestamp();
-
-    for (0..repeat) |_| {
-        const compressed = try texzel.encode(allocator, codec, PixelFormat, rgba_image, options);
-        defer allocator.free(compressed);
-    }
-
-    const end_time = std.time.milliTimestamp();
-    std.log.info("Ran {s}{s} encode x {d} on {s} in {d}ms", .{ @tagName(codec), if (notes.len > 0) " (" ++ notes ++ ")" else "", repeat, path, end_time - start_time });
+    comptime preset: []const u8,
+    repeat: usize,
+    name: []const u8,
+    elapsed: std.Io.Duration,
+) void {
+    const label = @tagName(codec) ++ (if (preset.len > 0) " (" ++ preset ++ ")" else "");
+    std.log.info("{s} {s} x {d} on {s} in {d}ms", .{ label, action, repeat, name, elapsed.toMilliseconds() });
 }

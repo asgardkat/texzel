@@ -4,6 +4,7 @@ const conversion = @import("../core/conversion.zig");
 const helpers = @import("helpers.zig");
 
 const R8U = @import("../pixel_formats.zig").R8U;
+const testing = @import("../testing.zig");
 
 pub const BC4Block = extern struct {
     pub const TexelFormat = R8U;
@@ -139,68 +140,10 @@ pub const BC4Block = extern struct {
     }
 };
 
-test "bc4 decompress" {
-    const Dimensions = @import("../core/Dimensions.zig");
-    const texzel = @import("../texzel.zig");
-
-    const allocator = std.testing.allocator;
-
-    {
-        const file = try std.fs.cwd().openFile("resources/ziggy.bc4", .{ .mode = .read_only });
-        defer file.close();
-
-        var buf: [1024]u8 = undefined;
-        var reader = file.reader(&buf);
-        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
-        defer allocator.free(read_result);
-
-        const dimensions = Dimensions{
-            .width = 512,
-            .height = 512,
-        };
-
-        const decompress_result = try texzel.decode(allocator, .bc4, R8U, dimensions, read_result, .{});
-        defer decompress_result.deinit();
-
-        const hash = std.hash.Crc32.hash(decompress_result.asBuffer());
-
-        const expected_hash = 0x1886221C;
-
-        try std.testing.expectEqual(expected_hash, hash);
-    }
+test "bc4 decode" {
+    try testing.expectDecodeHash(.bc4, R8U, "ziggy.bc4", .{ .width = 512, .height = 512 }, .{}, 0x1886221C);
 }
 
-test "bc4 compress" {
-    const Dimensions = @import("../core/Dimensions.zig");
-    const RawImageData = @import("../core/raw_image_data.zig").RawImageData;
-    const texzel = @import("../texzel.zig");
-
-    const allocator = std.testing.allocator;
-
-    {
-        const file = try std.fs.cwd().openFile("resources/ziggy.r", .{ .mode = .read_only });
-        defer file.close();
-
-        var buf: [1024]u8 = undefined;
-        var reader = file.reader(&buf);
-        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
-        defer allocator.free(read_result);
-
-        const dimensions = Dimensions{
-            .width = 512,
-            .height = 512,
-        };
-
-        const rgba_image = try RawImageData(R8U).initFromBuffer(allocator, dimensions, read_result);
-        defer rgba_image.deinit();
-
-        const compressed = try texzel.encode(allocator, .bc4, R8U, rgba_image, .{});
-        defer allocator.free(compressed);
-
-        const hash = std.hash.Crc32.hash(compressed);
-
-        const expected_hash = 0xE732B20B;
-
-        try std.testing.expectEqual(expected_hash, hash);
-    }
+test "bc4 encode" {
+    try testing.expectEncodeHash(.bc4, R8U, "ziggy.r", .{ .width = 512, .height = 512 }, .{}, 0xE732B20B);
 }

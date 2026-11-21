@@ -1,5 +1,3 @@
-const std = @import("std");
-
 const conversion = @import("../core/conversion.zig");
 
 const bc1 = @import("bc1.zig");
@@ -7,6 +5,7 @@ const bc4 = @import("bc4.zig");
 
 const R8U = @import("../pixel_formats.zig").R8U;
 const RGBA8U = @import("../pixel_formats.zig").RGBA8U;
+const testing = @import("../testing.zig");
 
 pub const BC3Block = extern struct {
     pub const TexelFormat = RGBA8U;
@@ -50,119 +49,12 @@ pub const BC3Block = extern struct {
     }
 };
 
-test "bc3 decompress" {
-    const Dimensions = @import("../core/Dimensions.zig");
-    const texzel = @import("../texzel.zig");
-
-    const allocator = std.testing.allocator;
-
-    {
-        const file = try std.fs.cwd().openFile("resources/ziggy.bc3", .{ .mode = .read_only });
-        defer file.close();
-
-        var buf: [1024]u8 = undefined;
-        var reader = file.reader(&buf);
-        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
-        defer allocator.free(read_result);
-
-        const dimensions = Dimensions{
-            .width = 512,
-            .height = 512,
-        };
-
-        const decompress_result = try texzel.decode(allocator, .bc3, RGBA8U, dimensions, read_result, .{});
-        defer decompress_result.deinit();
-
-        const hash = std.hash.Crc32.hash(decompress_result.asBuffer());
-
-        const expected_hash = 0xA06DA43E;
-
-        try std.testing.expectEqual(expected_hash, hash);
-    }
-
-    {
-        const file = try std.fs.cwd().openFile("resources/alpha_gradient.bc3", .{ .mode = .read_only });
-        defer file.close();
-
-        var buf: [1024]u8 = undefined;
-        var reader = file.reader(&buf);
-        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
-        defer allocator.free(read_result);
-
-        const dimensions = Dimensions{
-            .width = 960,
-            .height = 480,
-        };
-
-        const decompress_result = try texzel.decode(allocator, .bc3, RGBA8U, dimensions, read_result, .{});
-        defer decompress_result.deinit();
-
-        const hash = std.hash.Crc32.hash(decompress_result.asBuffer());
-
-        const expected_hash = 0xD4543717;
-
-        try std.testing.expectEqual(expected_hash, hash);
-    }
+test "bc3 decode" {
+    try testing.expectDecodeHash(.bc3, RGBA8U, "ziggy.bc3", .{ .width = 512, .height = 512 }, .{}, 0xA06DA43E);
+    try testing.expectDecodeHash(.bc3, RGBA8U, "alpha_gradient.bc3", .{ .width = 960, .height = 480 }, .{}, 0xD4543717);
 }
 
-test "bc3 compress" {
-    const Dimensions = @import("../core/Dimensions.zig");
-    const RawImageData = @import("../core/raw_image_data.zig").RawImageData;
-    const texzel = @import("../texzel.zig");
-
-    const allocator = std.testing.allocator;
-
-    {
-        const file = try std.fs.cwd().openFile("resources/ziggy.rgba", .{ .mode = .read_only });
-        defer file.close();
-
-        var buf: [1024]u8 = undefined;
-        var reader = file.reader(&buf);
-        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
-        defer allocator.free(read_result);
-
-        const dimensions = Dimensions{
-            .width = 512,
-            .height = 512,
-        };
-
-        const rgba_image = try RawImageData(RGBA8U).initFromBuffer(allocator, dimensions, read_result);
-        defer rgba_image.deinit();
-
-        const compressed = try texzel.encode(allocator, .bc3, RGBA8U, rgba_image, .{});
-        defer allocator.free(compressed);
-
-        const hash = std.hash.Crc32.hash(compressed);
-
-        const expected_hash = 0x19AF3971;
-
-        try std.testing.expectEqual(expected_hash, hash);
-    }
-
-    {
-        const file = try std.fs.cwd().openFile("resources/alpha_gradient.rgba", .{ .mode = .read_only });
-        defer file.close();
-
-        var buf: [1024]u8 = undefined;
-        var reader = file.reader(&buf);
-        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
-        defer allocator.free(read_result);
-
-        const dimensions = Dimensions{
-            .width = 960,
-            .height = 480,
-        };
-
-        const rgba_image = try RawImageData(RGBA8U).initFromBuffer(allocator, dimensions, read_result);
-        defer rgba_image.deinit();
-
-        const compressed = try texzel.encode(allocator, .bc3, RGBA8U, rgba_image, .{});
-        defer allocator.free(compressed);
-
-        const hash = std.hash.Crc32.hash(compressed);
-
-        const expected_hash = 0x8211395E;
-
-        try std.testing.expectEqual(expected_hash, hash);
-    }
+test "bc3 encode" {
+    try testing.expectEncodeHash(.bc3, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .{}, 0x19AF3971);
+    try testing.expectEncodeHash(.bc3, RGBA8U, "alpha_gradient.rgba", .{ .width = 960, .height = 480 }, .{}, 0x8211395E);
 }

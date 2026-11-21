@@ -1,9 +1,3 @@
-const std = @import("std");
-const Allocator = std.mem.Allocator;
-
-const Dimensions = @import("core/Dimensions.zig");
-const RawImageData = @import("core/raw_image_data.zig").RawImageData;
-
 pub const bc1 = @import("block/bc1.zig");
 pub const bc2 = @import("block/bc2.zig");
 pub const bc3 = @import("block/bc3.zig");

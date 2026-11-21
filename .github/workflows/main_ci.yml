@@ -18,11 +18,10 @@ jobs:
     runs-on: ${{matrix.os}}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
       - name: Install Zig
         uses: mlugg/setup-zig@v2
       - name: Check format
-        continue-on-error: true
         run: zig fmt --check .
       - name: Build debug
         run: zig build -Doptimize=Debug -p zig-out/debug

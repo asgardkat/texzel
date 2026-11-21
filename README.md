@@ -12,20 +12,22 @@ It is currently focused on the BCn codecs as well as converting between differen
 | BC2 (S3TC DXT3) | ✅ | ✅ | |
 | BC3 (S3TC DXT5) | ✅ | ✅ | |
 | BC4 (RGTC1) | ✅ | ✅ | |
-| BC5 (RGTC2) | ✅ | ✅ | | 
-| BC6 (BPTC_FLOAT) | ✅ | ✅ | | 
+| BC5 (RGTC2) | ✅ | ✅ | |
+| BC6 (BPTC_FLOAT) | ✅ | ✅ | |
 | BC7 (BPTC)  | ✅ | ✅ | |
 
 ## Current State
 Texzel is still very early in development and the API is not stable, the code is not particularly clean or efficient.
 
-It works with textures I've tested but it's possible there are bugs in speciifc modes of specific codecs. Please open an issue if you find one!
+It works with textures I've tested but it's possible there are bugs in specific modes of specific codecs. Please open an issue if you find one!
 
 Texzel does not currently support file formats, as such you must provide raw buffers to compress/decompress. I'm still uncertain if adding support for DDS/KTX2 etc should be in scope for this project or not.
 
 Contributions are very welcome!
 
 ## Adding to your project
+Texzel tracks Zig master, see `minimum_zig_version` in [build.zig.zon](build.zig.zon) for the version it's tested against.
+
 1. Add texzel to your build.zig.zon
 ```
 zig fetch --save git+https://github.com/asgardkat/texzel
@@ -44,14 +46,13 @@ exe_mod.addImport("texzel", texzel_dependency.module("texzel"));
 ## Usage Example
 ```zig
 const allocator = ...;
+const io = ...;
 
 // Import Texzel
 const texzel = @import("texzel");
 
 // Load a raw rgba image
-const file = try std.fs.cwd().openFile("resources/ziggy.rgba", .{ .mode = .read_only });
-defer file.close();
-const raw_buffer = try file.readToEndAlloc(std.testing.allocator, 2 << 20);
+const raw_buffer = try std.Io.Dir.cwd().readFileAlloc(io, "resources/ziggy.rgba", allocator, .limited(16 << 20));
 defer allocator.free(raw_buffer);
 
 // Image dimensions
@@ -66,7 +67,7 @@ const raw_image = try texzel.rawImageFromBuffer(
     texzel.pixel_formats.RGBA8U,
     dimensions,
     raw_buffer,
-); 
+);
 defer raw_image.deinit();
 
 // Compress to BC1
@@ -76,7 +77,7 @@ const compressed_buffer = try texzel.encode(
     texzel.pixel_formats.RGBA8U,
     raw_image,
     .{},
-); 
+);
 defer allocator.free(compressed_buffer);
 
 // Decompress to RawImage but in BGRA8U this time

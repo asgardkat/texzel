@@ -3,13 +3,12 @@
 
 const std = @import("std");
 
-const conversion = @import("../core/conversion.zig");
-
 const RGBA16F = @import("../pixel_formats.zig").RGBA16F;
 
 const BC6Enc = @import("BC6Enc.zig");
 
 const BitReader = @import("../utils/BitReader.zig");
+const testing = @import("../testing.zig");
 
 pub const BC6Block = extern struct {
     pub const TexelFormat = RGBA16F;
@@ -398,26 +397,26 @@ pub const BC6Block = extern struct {
         const actual_bits0_mode = actual_bits_count[0][mode];
 
         if (options.is_signed) {
-            r[0] = extend_sign(r[0], actual_bits0_mode);
-            g[0] = extend_sign(g[0], actual_bits0_mode);
-            b[0] = extend_sign(b[0], actual_bits0_mode);
+            r[0] = extendSign(r[0], actual_bits0_mode);
+            g[0] = extendSign(g[0], actual_bits0_mode);
+            b[0] = extendSign(b[0], actual_bits0_mode);
         }
 
         // Mode 11 (like Mode 10) does not use delta compression,
         // and instead stores both color endpoints explicitly.
-        if (mode != 9 and mode != 10 or options.is_signed) {
+        if ((mode != 9 and mode != 10) or options.is_signed) {
             for (1..(num_partitions + 1) * 2) |i| {
-                r[i] = extend_sign(r[i], actual_bits_count[1][mode]);
-                g[i] = extend_sign(g[i], actual_bits_count[2][mode]);
-                b[i] = extend_sign(b[i], actual_bits_count[3][mode]);
+                r[i] = extendSign(r[i], actual_bits_count[1][mode]);
+                g[i] = extendSign(g[i], actual_bits_count[2][mode]);
+                b[i] = extendSign(b[i], actual_bits_count[3][mode]);
             }
         }
 
         if (mode != 9 and mode != 10) {
             for (1..(num_partitions + 1) * 2) |i| {
-                r[i] = transform_inverse(r[i], r[0], actual_bits0_mode, options.is_signed);
-                g[i] = transform_inverse(g[i], g[0], actual_bits0_mode, options.is_signed);
-                b[i] = transform_inverse(b[i], b[0], actual_bits0_mode, options.is_signed);
+                r[i] = transformInverse(r[i], r[0], actual_bits0_mode, options.is_signed);
+                g[i] = transformInverse(g[i], g[0], actual_bits0_mode, options.is_signed);
+                b[i] = transformInverse(b[i], b[0], actual_bits0_mode, options.is_signed);
             }
         }
 
@@ -447,9 +446,9 @@ pub const BC6Block = extern struct {
                 const index: i32 = try reader.readBitsNoEof(i32, index_bits);
                 const ep_i = (partition_set * 2);
 
-                const final_r = finish_unquantize(interpolate(r[ep_i], r[ep_i + 1], weights, index), options.is_signed);
-                const final_g = finish_unquantize(interpolate(g[ep_i], g[ep_i + 1], weights, index), options.is_signed);
-                const final_b = finish_unquantize(interpolate(b[ep_i], b[ep_i + 1], weights, index), options.is_signed);
+                const final_r = finishUnquantize(interpolate(r[ep_i], r[ep_i + 1], weights, index), options.is_signed);
+                const final_g = finishUnquantize(interpolate(g[ep_i], g[ep_i + 1], weights, index), options.is_signed);
+                const final_b = finishUnquantize(interpolate(b[ep_i], b[ep_i + 1], weights, index), options.is_signed);
 
                 texels[i * texel_width + j] = .{
                     .r = @bitCast(final_r),
@@ -468,14 +467,14 @@ pub const BC6Block = extern struct {
         return encoder.getBestBlock();
     }
 
-    fn extend_sign(val: i32, bits: i32) i32 {
+    fn extendSign(val: i32, bits: i32) i32 {
         // http://graphics.stanford.edu/~seander/bithacks.html#VariableSignExtend
 
         const shift_amount = 32 - bits;
         return std.math.shr(i32, std.math.shl(i32, val, shift_amount), shift_amount);
     }
 
-    fn transform_inverse(val: i32, a0: i32, bits: i32, is_signed: bool) i32 {
+    fn transformInverse(val: i32, a0: i32, bits: i32, is_signed: bool) i32 {
         // If the precision of A0 is "p" bits, then the transform algorithm is:
         // B0 = (B0 + A0) & ((1 << p) - 1)
 
@@ -483,12 +482,12 @@ pub const BC6Block = extern struct {
         const transformed = (val + a0) & bit_mask;
 
         return if (is_signed)
-            extend_sign(transformed, bits)
+            extendSign(transformed, bits)
         else
             transformed;
     }
 
-    fn finish_unquantize(val: i32, is_signed: bool) u16 {
+    fn finishUnquantize(val: i32, is_signed: bool) u16 {
         if (!is_signed) {
             // Scale the magnitude by 31 / 64
             const result = ((val * 31) >> 6);
@@ -589,119 +588,12 @@ pub const BC6Block = extern struct {
     };
 };
 
-test "bc6 decompress" {
-    const Dimensions = @import("../core/Dimensions.zig");
-    const texzel = @import("../texzel.zig");
-
-    const allocator = std.testing.allocator;
-
-    {
-        const file = try std.fs.cwd().openFile("resources/night.bc6u", .{ .mode = .read_only });
-        defer file.close();
-
-        var buf: [1024]u8 = undefined;
-        var reader = file.reader(&buf);
-        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
-        defer allocator.free(read_result);
-
-        const dimensions = Dimensions{
-            .width = 1024,
-            .height = 512,
-        };
-
-        const decompress_result = try texzel.decode(allocator, .bc6, RGBA16F, dimensions, read_result, .{ .is_signed = false });
-        defer decompress_result.deinit();
-
-        const hash = std.hash.Crc32.hash(decompress_result.asBuffer());
-
-        const expected_hash = 0x24F7A19D;
-
-        try std.testing.expectEqual(expected_hash, hash);
-    }
-
-    {
-        const file = try std.fs.cwd().openFile("resources/night.bc6s", .{ .mode = .read_only });
-        defer file.close();
-
-        var buf: [1024]u8 = undefined;
-        var reader = file.reader(&buf);
-        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
-        defer allocator.free(read_result);
-
-        const dimensions = Dimensions{
-            .width = 1024,
-            .height = 512,
-        };
-
-        const decompress_result = try texzel.decode(allocator, .bc6, RGBA16F, dimensions, read_result, .{ .is_signed = true });
-        defer decompress_result.deinit();
-
-        const hash = std.hash.Crc32.hash(decompress_result.asBuffer());
-
-        const expected_hash = 0xB52DE479;
-
-        try std.testing.expectEqual(expected_hash, hash);
-    }
+test "bc6 decode" {
+    try testing.expectDecodeHash(.bc6, RGBA16F, "night.bc6u", .{ .width = 1024, .height = 512 }, .{ .is_signed = false }, 0x24F7A19D);
+    try testing.expectDecodeHash(.bc6, RGBA16F, "night.bc6s", .{ .width = 1024, .height = 512 }, .{ .is_signed = true }, 0xB52DE479);
 }
 
-test "bc6 compress" {
-    const RawImageData = @import("../core/raw_image_data.zig").RawImageData;
-    const Dimensions = @import("../core/Dimensions.zig");
-    const texzel = @import("../texzel.zig");
-
-    const allocator = std.testing.allocator;
-
-    {
-        const file = try std.fs.cwd().openFile("resources/night.rgba16f", .{ .mode = .read_only });
-        defer file.close();
-
-        var buf: [1024]u8 = undefined;
-        var reader = file.reader(&buf);
-        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
-        defer allocator.free(read_result);
-
-        const dimensions = Dimensions{
-            .width = 1024,
-            .height = 512,
-        };
-
-        const rgba_image = try RawImageData(RGBA16F).initFromBuffer(allocator, dimensions, read_result);
-        defer rgba_image.deinit();
-
-        const compressed = try texzel.encode(allocator, .bc6, RGBA16F, rgba_image, .default);
-        defer allocator.free(compressed);
-
-        const hash = std.hash.Crc32.hash(compressed);
-
-        const expected_hash = 0xBFA36F5D;
-
-        try std.testing.expectEqual(expected_hash, hash);
-    }
-
-    {
-        const file = try std.fs.cwd().openFile("resources/night.rgba16f", .{ .mode = .read_only });
-        defer file.close();
-
-        var buf: [1024]u8 = undefined;
-        var reader = file.reader(&buf);
-        const read_result = try reader.interface.allocRemaining(allocator, .unlimited);
-        defer allocator.free(read_result);
-
-        const dimensions = Dimensions{
-            .width = 1024,
-            .height = 512,
-        };
-
-        const rgba_image = try RawImageData(RGBA16F).initFromBuffer(allocator, dimensions, read_result);
-        defer rgba_image.deinit();
-
-        const compressed = try texzel.encode(allocator, .bc6, RGBA16F, rgba_image, .slow);
-        defer allocator.free(compressed);
-
-        const hash = std.hash.Crc32.hash(compressed);
-
-        const expected_hash = 0x530BF497;
-
-        try std.testing.expectEqual(expected_hash, hash);
-    }
+test "bc6 encode" {
+    try testing.expectEncodeHash(.bc6, RGBA16F, "night.rgba16f", .{ .width = 1024, .height = 512 }, .default, 0xBFA36F5D);
+    try testing.expectEncodeHash(.bc6, RGBA16F, "night.rgba16f", .{ .width = 1024, .height = 512 }, .slow, 0x530BF497);
 }

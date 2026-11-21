@@ -2,7 +2,6 @@
 // See THIRD_PARTY_LICENSES.md in this project for more information.
 
 const std = @import("std");
-const Reader = std.io.Reader;
 
 const BitReader = @This();
 
@@ -45,7 +44,7 @@ pub fn readBits(self: *BitReader, comptime T: type, num: u16, out_bits: *u16) !T
 }
 
 fn readBitsTuple(self: *BitReader, comptime T: type, num: u16) !Bits(T) {
-    const UT = std.meta.Int(.unsigned, @bitSizeOf(T));
+    const UT = @Int(.unsigned, @bitSizeOf(T));
     const U = if (@bitSizeOf(T) < 8) u8 else UT;
 
     if (num <= self.count) return initBits(T, self.removeBits(@intCast(num)), num);
@@ -107,7 +106,7 @@ fn Bits(comptime T: type) type {
 }
 
 fn initBits(comptime T: type, out: anytype, num: u16) Bits(T) {
-    const UT = std.meta.Int(.unsigned, @bitSizeOf(T));
+    const UT = @Int(.unsigned, @bitSizeOf(T));
     return .{
         @bitCast(@as(UT, @intCast(out))),
         num,

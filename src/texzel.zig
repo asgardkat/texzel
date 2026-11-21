@@ -1,25 +1,18 @@
 //! A texture encoding/decoding library for Zig.
 //!
-//! This library provides a set of functions to encode and decode textures in various formats.
+//! Currently covers the BCn block codecs and converting between raw pixel formats.
+
+const std = @import("std");
 
 pub const core = @import("core.zig");
 pub const block = @import("block.zig");
 pub const pixel_formats = @import("pixel_formats.zig");
 pub const Codecs = @import("codecs.zig").Codecs;
 
-const std = @import("std");
-
-/// Initializes a RawImageData instance from a buffer.
+/// Creates a `RawImageData` by copying pixels out of `buffer`.
 ///
-/// `allocator` is the allocator to use for the image data.
-/// `PixelFormat` is the pixel format to use.
-/// `dimensions` is the dimensions of the image.
-/// `buffer` is the buffer to copy the image data from.
-///
-/// The height and width must be correct for the image in the buffer.
-///
-/// Returns a pointer to the new RawImageData instance.
-/// Caller is responsible for freeing the memory.
+/// `buffer` must hold at least `dimensions.size()` pixels of `PixelFormat`.
+/// Call `deinit` on the result when you're done with it.
 pub fn rawImageFromBuffer(
     allocator: std.mem.Allocator,
     comptime PixelFormat: type,
@@ -29,16 +22,9 @@ pub fn rawImageFromBuffer(
     return core.RawImageData(PixelFormat).initFromBuffer(allocator, dimensions, buffer);
 }
 
-/// Initalizes a blank RawImageData instance.
+/// Creates a `RawImageData` with undefined contents.
 ///
-/// `allocator` is the allocator to use for the image data.
-/// `PixelFormat` is the pixel format to use.
-/// `dimensions` is the dimensions of the image.
-///
-/// The image data is not initialized, so the contents are undefined.
-///
-/// Returns a pointer to the new RawImageData instance.
-/// Caller is responsible for freeing the memory.
+/// Call `deinit` on the result when you're done with it.
 pub fn newRawImage(
     allocator: std.mem.Allocator,
     comptime PixelFormat: type,
@@ -47,37 +33,24 @@ pub fn newRawImage(
     return core.RawImageData(PixelFormat).init(allocator, dimensions);
 }
 
-/// Encodes a raw image data into a compressed texture format.
+/// Compresses `image_data` with `codec`.
 ///
-/// `allocator` is the allocator to use for memory allocation.
-/// `codec` is the type of texture you want to compress to.
-/// `PixelFormat` is the type of pixel you are compressing.
-/// `options` are the options for encoding.
-/// `image_data` is the raw image data to compress.
-///
-/// Returns a pointer to the compressed image data.
-/// Caller is responsible for freeing the memory.
+/// Pixels are converted to the codec's texel format first if needed.
+/// The caller owns the returned bytes and must free them with `allocator`.
 pub fn encode(
     allocator: std.mem.Allocator,
     comptime codec: Codecs,
     comptime PixelFormat: type,
-    image_data: *core.RawImageData(PixelFormat),
+    image_data: *const core.RawImageData(PixelFormat),
     options: codec.blockType().EncodeOptions,
-) ![]const u8 {
-    return try block.helpers.encodeBlock(allocator, codec.blockType(), PixelFormat, image_data, options);
+) ![]u8 {
+    return block.helpers.encodeImage(allocator, codec.blockType(), PixelFormat, image_data, options);
 }
 
-/// Decodes a compressed texture into a raw image data format.
+/// Decompresses `compressed_data` encoded with `codec` into a `RawImageData` of `PixelFormat`.
 ///
-/// `allocator` is the allocator to use for memory allocation.
-/// `codec` is the type of texture are decompressing.
-/// `PixelFormat` is the pixel format you are decompressing to.
-/// `dimensions` are the dimensions of the image.
-/// `options` are the options for decoding.
-/// `compressed_data` is the compressed image data to decompress.
-///
-/// Returns a pointer to the decompressed image data as a `core.RawImageData`.
-/// Caller is responsible for deiniting the memory.
+/// Returns `error.SourceTooSmall` if `compressed_data` doesn't cover `dimensions`.
+/// Call `deinit` on the result when you're done with it.
 pub fn decode(
     allocator: std.mem.Allocator,
     comptime codec: Codecs,
@@ -86,9 +59,11 @@ pub fn decode(
     compressed_data: []const u8,
     options: codec.blockType().DecodeOptions,
 ) !*core.RawImageData(PixelFormat) {
-    return try block.helpers.decodeBlock(allocator, codec.blockType(), PixelFormat, dimensions, compressed_data, options);
+    return block.helpers.decodeImage(allocator, codec.blockType(), PixelFormat, dimensions, compressed_data, options);
 }
 
 test {
-    std.testing.refAllDeclsRecursive(@This());
+    std.testing.refAllDecls(@This());
+    std.testing.refAllDecls(core);
+    std.testing.refAllDecls(block);
 }
