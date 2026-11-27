@@ -63,6 +63,10 @@ pub fn convertTexelWithSwizzle(
         @compileError("Both source and target types must be structs");
     }
 
+    // Formats that can't be described field by field, like shared exponents, convert through a plain struct
+    if (comptime hasUnpacked(SourceType)) return convertTexelWithSwizzle(source_texel.unpack(), TargetType, SwizzleType);
+    if (comptime hasUnpacked(TargetType)) return TargetType.pack(convertTexelWithSwizzle(source_texel, TargetType.Unpacked, SwizzleType));
+
     const swizzle = comptime SwizzleType{};
     const target_info = @typeInfo(TargetType).@"struct";
 
@@ -78,6 +82,10 @@ pub fn convertTexelWithSwizzle(
     }
 
     return result;
+}
+
+fn hasUnpacked(comptime T: type) bool {
+    return @hasDecl(T, "Unpacked");
 }
 
 fn convertField(value: anytype, comptime Target: type) Target {

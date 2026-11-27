@@ -1,39 +1,69 @@
-//! ASTC decoding, 2D blocks in the LDR profile.
+//! ASTC decoding of 2D blocks, in the LDR and HDR profiles.
 //!
 //! Every block is 128 bits, stored little endian, whatever its footprint. Color endpoints are packed
 //! from the bottom of the block and the weights from the top down, both with integer sequence
-//! encoding. Follows the Khronos Data Format Specification's ASTC chapter.
+//! encoding. Follows the Khronos Data Format Specification's ASTC chapter, with astcenc as the
+//! reference for the details.
 //!
-//! Decodes to 8 bits per channel the way the spec's decode_unorm8 mode does. HDR blocks give the error
-//! color, as the LDR profile requires.
+//! The LDR profile decodes to 8 bits per channel the way the spec's decode_unorm8 mode does, and HDR
+//! blocks give the magenta error color. The HDR profile decodes to half floats, takes LDR blocks too,
+//! and gives NaN for errors.
 
 const std = @import("std");
 
-const RGBA8U = @import("../pixel_formats.zig").RGBA8U;
+const pixel_formats = @import("../pixel_formats.zig");
+const RGBA8U = pixel_formats.RGBA8U;
+const RGBA16F = pixel_formats.RGBA16F;
 const testing = @import("../testing.zig");
 
+pub const Profile = enum {
+    /// UNORM and sRGB textures, decoded to 8 bits.
+    ldr,
+    /// Float textures, decoded to half floats.
+    hdr,
+
+    fn Texel(comptime profile: Profile) type {
+        return switch (profile) {
+            .ldr => RGBA8U,
+            .hdr => RGBA16F,
+        };
+    }
+
+    fn errorTexel(comptime profile: Profile) profile.Texel() {
+        const nan: f16 = @bitCast(@as(u16, 0xFFFF));
+        return switch (profile) {
+            .ldr => .{ .r = 255, .g = 0, .b = 255, .a = 255 },
+            .hdr => .{ .r = nan, .g = nan, .b = nan, .a = nan },
+        };
+    }
+};
+
 /// An ASTC block covering `width` x `height` texels.
-pub fn ASTCBlock(comptime width: u8, comptime height: u8) type {
+pub fn ASTCBlock(comptime width: u8, comptime height: u8, comptime profile: Profile) type {
     return extern struct {
         const Self = @This();
 
-        pub const TexelFormat = RGBA8U;
+        pub const TexelFormat = profile.Texel();
 
         pub const texel_width = width;
         pub const texel_height = height;
         pub const texel_count = @as(usize, width) * height;
 
         pub const EncodeOptions = struct {};
-        pub const DecodeOptions = struct {
-            /// sRGB textures blend their endpoints a little differently, which can change the lowest bit.
-            /// The output is still sRGB encoded, this doesn't convert it to linear.
-            srgb: bool = false,
+        pub const DecodeOptions = switch (profile) {
+            .ldr => struct {
+                /// sRGB textures blend their endpoints a little differently, which can change the lowest
+                /// bit. The output is still sRGB encoded, this doesn't convert it to linear.
+                srgb: bool = false,
+            },
+            .hdr => struct {},
         };
 
         bytes: [16]u8,
 
         pub fn decodeBlock(self: *const Self, options: DecodeOptions) [texel_count]TexelFormat {
-            return decode(width, height, std.mem.readInt(u128, &self.bytes, .little), options.srgb);
+            const srgb = if (profile == .ldr) options.srgb else false;
+            return decode(width, height, profile, std.mem.readInt(u128, &self.bytes, .little), srgb);
         }
 
         pub fn encodeBlock(_: [texel_count]TexelFormat, _: EncodeOptions) Self {
@@ -42,15 +72,15 @@ pub fn ASTCBlock(comptime width: u8, comptime height: u8) type {
     };
 }
 
-/// What the spec says to output for blocks that can't be decoded.
-const error_color: RGBA8U = .{ .r = 255, .g = 0, .b = 255, .a = 255 };
+/// What the LDR profile outputs for blocks that can't be decoded.
+const error_color = Profile.ldr.errorTexel();
 
-fn decode(comptime width: u8, comptime height: u8, block: u128, srgb: bool) [@as(usize, width) * height]RGBA8U {
+fn decode(comptime width: u8, comptime height: u8, comptime profile: Profile, block: u128, srgb: bool) [@as(usize, width) * height]profile.Texel() {
     const texel_count = @as(usize, width) * height;
-    const error_block: [texel_count]RGBA8U = @splat(error_color);
+    const error_block: [texel_count]profile.Texel() = @splat(profile.errorTexel());
 
     const block_mode: u11 = @intCast(bits(block, 0, 11));
-    if (block_mode & 0x1FF == 0x1FC) return decodeVoidExtent(texel_count, block);
+    if (block_mode & 0x1FF == 0x1FC) return decodeVoidExtent(texel_count, profile, block);
 
     const mode = BlockMode.decode(block_mode) orelse return error_block;
     if (mode.grid_width > width or mode.grid_height > height) return error_block;
@@ -104,11 +134,8 @@ fn decode(comptime width: u8, comptime height: u8, block: u128, srgb: bool) [@as
 
     var value_count: usize = 0;
     for (endpoint_modes[0..partition_count]) |m| {
-        // These are the HDR modes
-        switch (m) {
-            2, 3, 7, 11, 14, 15 => return error_block,
-            else => {},
-        }
+        // The LDR profile can't decode the HDR modes
+        if (profile == .ldr and isHdrMode(m)) return error_block;
         value_count += 2 * (@as(usize, m >> 2) + 1);
     }
     if (value_count > 18) return error_block;
@@ -119,7 +146,7 @@ fn decode(comptime width: u8, comptime height: u8, block: u128, srgb: bool) [@as
     decodeIse(block, color_start, below_weights, color_range, color_values[0..value_count]);
     for (color_values[0..value_count]) |*v| v.* = color_unquantize[@backingInt(color_range)][v.*];
 
-    var endpoints: [4][2][4]i32 = undefined;
+    var endpoints: [4]Endpoints = undefined;
     var next: usize = 0;
     for (endpoint_modes[0..partition_count], 0..) |m, p| {
         const count = 2 * (@as(usize, m >> 2) + 1);
@@ -145,19 +172,24 @@ fn decode(comptime width: u8, comptime height: u8, block: u128, srgb: bool) [@as
     const columns = axisSamples(width, mode.grid_width);
     const rows = axisSamples(height, mode.grid_height);
 
-    // Widen every endpoint to 16 bits up front so each texel blends its 4 channels at once.
-    // Alpha stays linear in sRGB textures.
+    // Widen every endpoint to 16 bits up front so each texel blends its 4 channels at once. HDR
+    // endpoints already are. Alpha stays linear in sRGB textures.
     var widened: [4][2]Channels = undefined;
-    for (endpoints[0..partition_count], widened[0..partition_count]) |e, *w| {
-        for (e, w) |endpoint, *channels| {
+    var hdr_lanes: [4]@Vector(4, bool) = undefined;
+    for (endpoints[0..partition_count], widened[0..partition_count], hdr_lanes[0..partition_count]) |e, *w, *hdr| {
+        const is_hdr_channel = [4]bool{ e.rgb_hdr, e.rgb_hdr, e.rgb_hdr, e.alpha_hdr };
+        hdr.* = is_hdr_channel;
+        for (e.colors, w) |endpoint, *channels| {
             var lanes: [4]u32 = undefined;
-            for (&lanes, endpoint, 0..) |*lane, value, ch| lane.* = widen(value, srgb and ch < 3);
+            for (&lanes, endpoint, is_hdr_channel, 0..) |*lane, value, is_hdr, ch| {
+                lane.* = if (is_hdr) @intCast(value) else widen(value, srgb and ch < 3);
+            }
             channels.* = lanes;
         }
     }
     const plane2_lanes = std.simd.iota(u32, 4) == @as(Channels, @splat(@intCast(plane2_channel)));
 
-    var texels: [texel_count]RGBA8U = undefined;
+    var texels: [texel_count]profile.Texel() = undefined;
     for (0..height) |y| {
         for (0..width) |x| {
             const weight = infill(&grid[0], mode.grid_width, columns[x], rows[y]);
@@ -167,10 +199,20 @@ fn decode(comptime width: u8, comptime height: u8, block: u128, srgb: bool) [@as
             const partition = if (partition_count > 1) partitions.select(x, y) else 0;
             const e = widened[partition];
 
-            // The blend at 16 bits, keeping the top 8
-            const blended = ((e[0] * (@as(Channels, @splat(64)) - weights) + e[1] * weights + @as(Channels, @splat(32))) >> @splat(6)) >> @splat(8);
-            const out: [4]u32 = blended;
-            texels[y * width + x] = .{ .r = @intCast(out[0]), .g = @intCast(out[1]), .b = @intCast(out[2]), .a = @intCast(out[3]) };
+            // The blend at 16 bits
+            const blended = (e[0] * (@as(Channels, @splat(64)) - weights) + e[1] * weights + @as(Channels, @splat(32))) >> @splat(6);
+            texels[y * width + x] = switch (profile) {
+                .ldr => blk: {
+                    // 8 bit decoding keeps the top byte
+                    const out: [4]u32 = blended >> @splat(8);
+                    break :blk .{ .r = @intCast(out[0]), .g = @intCast(out[1]), .b = @intCast(out[2]), .a = @intCast(out[3]) };
+                },
+                .hdr => blk: {
+                    const bits16: @Vector(4, u16) = @intCast(@select(u32, hdr_lanes[partition], lnsToHalfLanes(blended), unorm16ToHalfLanes(blended)));
+                    const halves: [4]f16 = @bitCast(bits16);
+                    break :blk .{ .r = halves[0], .g = halves[1], .b = halves[2], .a = halves[3] };
+                },
+            };
         }
     }
     return texels;
@@ -185,11 +227,13 @@ fn widen(e: i32, srgb: bool) u32 {
     return (v << 8) | (if (srgb) 0x80 else v);
 }
 
-fn decodeVoidExtent(comptime texel_count: usize, block: u128) [texel_count]RGBA8U {
-    const error_block: [texel_count]RGBA8U = @splat(error_color);
+fn decodeVoidExtent(comptime texel_count: usize, comptime profile: Profile, block: u128) [texel_count]profile.Texel() {
+    const error_block: [texel_count]profile.Texel() = @splat(profile.errorTexel());
 
-    // HDR constant colors aren't allowed in the LDR profile, and bits 10 and 11 are reserved as ones
-    if (bits(block, 9, 1) == 1 or bits(block, 10, 2) != 3) return error_block;
+    // Bits 10 and 11 are reserved as ones, and the LDR profile can't take half float colors
+    const half_floats = bits(block, 9, 1) == 1;
+    if (bits(block, 10, 2) != 3) return error_block;
+    if (profile == .ldr and half_floats) return error_block;
 
     // The extent is a hint for samplers. All ones means there isn't one, otherwise it must not be empty.
     const s_min = bits(block, 12, 13);
@@ -199,14 +243,63 @@ fn decodeVoidExtent(comptime texel_count: usize, block: u128) [texel_count]RGBA8
     const no_extent = s_min == 0x1FFF and s_max == 0x1FFF and t_min == 0x1FFF and t_max == 0x1FFF;
     if (!no_extent and (s_min >= s_max or t_min >= t_max)) return error_block;
 
-    // 16 bit UNORM channels, of which 8 bit decoding keeps the top byte
-    const color: RGBA8U = .{
-        .r = @intCast(bits(block, 64 + 8, 8)),
-        .g = @intCast(bits(block, 80 + 8, 8)),
-        .b = @intCast(bits(block, 96 + 8, 8)),
-        .a = @intCast(bits(block, 112 + 8, 8)),
-    };
-    return @splat(color);
+    var channels: [4]u16 = undefined;
+    for (&channels, 0..) |*c, i| c.* = @intCast(bits(block, 64 + 16 * i, 16));
+
+    switch (profile) {
+        // 16 bit UNORM channels, of which 8 bit decoding keeps the top byte
+        .ldr => return @splat(.{ .r = @intCast(channels[0] >> 8), .g = @intCast(channels[1] >> 8), .b = @intCast(channels[2] >> 8), .a = @intCast(channels[3] >> 8) }),
+        .hdr => {
+            var halves: [4]f16 = undefined;
+            for (&halves, channels) |*h, c| h.* = @bitCast(if (half_floats) c else unorm16ToHalf(c));
+            return @splat(.{ .r = halves[0], .g = halves[1], .b = halves[2], .a = halves[3] });
+        },
+    }
+}
+
+/// UNORM16 to a half float, truncating as the spec requires.
+fn unorm16ToHalf(value: u32) u16 {
+    if (value == 0xFFFF) return 0x3C00;
+    // Too small for a normal half, these are the denormals
+    if (value < 4) return @intCast(value << 8);
+    // Rebias the float's exponent from 127 to 15, less 16 for dividing by 65536, and drop the low bits
+    const float_bits: u32 = @bitCast(@as(f32, @floatFromInt(value)));
+    return @intCast((float_bits - (128 << 23)) >> 13);
+}
+
+/// `unorm16ToHalf` for all four channels at once.
+fn unorm16ToHalfLanes(value: Channels) Channels {
+    const floats: @Vector(4, f32) = @floatFromInt(value);
+    const float_bits: Channels = @bitCast(floats);
+    const normal = (float_bits -% @as(Channels, @splat(128 << 23))) >> @splat(13);
+    const small = @select(u32, value < @as(Channels, @splat(4)), value << @splat(8), normal);
+    return @select(u32, value == @as(Channels, @splat(0xFFFF)), @as(Channels, @splat(0x3C00)), small);
+}
+
+/// `lnsToHalf` for all four channels at once.
+fn lnsToHalfLanes(value: Channels) Channels {
+    const mantissa = value & @as(Channels, @splat(0x7FF));
+    const exponent = value >> @splat(11);
+    const low = mantissa * @as(Channels, @splat(3));
+    const middle = mantissa * @as(Channels, @splat(4)) -% @as(Channels, @splat(512));
+    const high = mantissa * @as(Channels, @splat(5)) -% @as(Channels, @splat(2048));
+    const curved = @select(u32, mantissa < @as(Channels, @splat(512)), low, @select(u32, mantissa < @as(Channels, @splat(1536)), middle, high));
+    return @min((exponent << @splat(10)) | (curved >> @splat(3)), @as(Channels, @splat(0x7BFF)));
+}
+
+/// ASTC's 16 bit logarithmic HDR values to a half float. The top 5 bits are the exponent and the
+/// rest is a mantissa that a piecewise linear curve maps onto the half's.
+fn lnsToHalf(value: u32) u16 {
+    const mantissa = value & 0x7FF;
+    const exponent = value >> 11;
+    const curved = if (mantissa < 512)
+        mantissa * 3
+    else if (mantissa < 1536)
+        mantissa * 4 - 512
+    else
+        mantissa * 5 - 2048;
+    // Stops short of infinity
+    return @intCast(@min((exponent << 10) | (curved >> 3), 0x7BFF));
 }
 
 /// `count` bits of `value` starting at bit `start`.
@@ -625,8 +718,27 @@ const weight_unquantize: [12][32]u8 = blk: {
 
 // Color endpoints
 
-/// Turns a mode's unquantized values into two RGBA endpoints. Only takes LDR modes.
-fn decodeEndpoints(mode: u4, v: []const u8) [2][4]i32 {
+fn isHdrMode(mode: u4) bool {
+    return switch (mode) {
+        2, 3, 7, 11, 14, 15 => true,
+        else => false,
+    };
+}
+
+const Endpoints = struct {
+    /// 8 bit values for LDR channels, 16 bit logarithmic values for HDR ones.
+    colors: [2][4]i32,
+    rgb_hdr: bool = false,
+    alpha_hdr: bool = false,
+};
+
+/// Turns a mode's unquantized values into two RGBA endpoints.
+fn decodeEndpoints(mode: u4, v: []const u8) Endpoints {
+    if (isHdrMode(mode)) return decodeHdrEndpoints(mode, v);
+    return .{ .colors = decodeLdrEndpoints(mode, v) };
+}
+
+fn decodeLdrEndpoints(mode: u4, v: []const u8) [2][4]i32 {
     var x: [8]i32 = undefined;
     for (v, 0..) |value, i| x[i] = value;
 
@@ -682,6 +794,252 @@ fn decodeEndpoints(mode: u4, v: []const u8) [2][4]i32 {
         },
         else => unreachable,
     };
+}
+
+/// HDR endpoints, ported from astcenc's unpackers. Modes without alpha get an HDR alpha of 1.0.
+fn decodeHdrEndpoints(mode: u4, v: []const u8) Endpoints {
+    var x: [8]i32 = undefined;
+    for (v, 0..) |value, i| x[i] = value;
+
+    const one: i32 = 0x7800;
+    return switch (mode) {
+        2 => blk: {
+            // Luminance, large range
+            const y0: i32, const y1: i32 = if (x[1] >= x[0])
+                .{ x[0] << 4, x[1] << 4 }
+            else
+                .{ (x[1] << 4) + 8, (x[0] << 4) - 8 };
+            break :blk .{ .colors = .{ .{ y0 << 4, y0 << 4, y0 << 4, one }, .{ y1 << 4, y1 << 4, y1 << 4, one } }, .rgb_hdr = true, .alpha_hdr = true };
+        },
+        3 => blk: {
+            // Luminance, small range
+            var y0: i32 = undefined;
+            var y1: i32 = undefined;
+            if (x[0] & 0x80 != 0) {
+                y0 = ((x[1] & 0xE0) << 4) | ((x[0] & 0x7F) << 2);
+                y1 = (x[1] & 0x1F) << 2;
+            } else {
+                y0 = ((x[1] & 0xF0) << 4) | ((x[0] & 0x7F) << 1);
+                y1 = (x[1] & 0xF) << 1;
+            }
+            y1 = @min(y1 + y0, 0xFFF);
+            break :blk .{ .colors = .{ .{ y0 << 4, y0 << 4, y0 << 4, one }, .{ y1 << 4, y1 << 4, y1 << 4, one } }, .rgb_hdr = true, .alpha_hdr = true };
+        },
+        7 => .{ .colors = hdrRgbScale(x[0..4].*), .rgb_hdr = true, .alpha_hdr = true },
+        11 => .{ .colors = hdrRgb(x[0..6].*), .rgb_hdr = true, .alpha_hdr = true },
+        14 => blk: {
+            // HDR RGB with LDR alpha
+            var colors = hdrRgb(x[0..6].*);
+            colors[0][3] = x[6];
+            colors[1][3] = x[7];
+            break :blk .{ .colors = colors, .rgb_hdr = true };
+        },
+        15 => blk: {
+            var colors = hdrRgb(x[0..6].*);
+            colors[0][3], colors[1][3] = hdrAlpha(x[6], x[7]);
+            break :blk .{ .colors = colors, .rgb_hdr = true, .alpha_hdr = true };
+        },
+        else => unreachable,
+    };
+}
+
+/// HDR RGB as a color plus a scale down to the other endpoint.
+fn hdrRgbScale(v: [4]i32) [2][4]i32 {
+    const mode_bits = ((v[0] & 0xC0) >> 6) | (((v[1] & 0x80) >> 7) << 2) | (((v[2] & 0x80) >> 7) << 3);
+    var major: i32 = undefined;
+    var submode: u5 = undefined;
+    if (mode_bits & 0xC != 0xC) {
+        major = mode_bits >> 2;
+        submode = @intCast(mode_bits & 3);
+    } else if (mode_bits != 0xF) {
+        major = mode_bits & 3;
+        submode = 4;
+    } else {
+        major = 0;
+        submode = 5;
+    }
+
+    var red = v[0] & 0x3F;
+    var green = v[1] & 0x1F;
+    var blue = v[2] & 0x1F;
+    var scale = v[3] & 0x1F;
+
+    const bit0 = (v[1] >> 6) & 1;
+    const bit1 = (v[1] >> 5) & 1;
+    const bit2 = (v[2] >> 6) & 1;
+    const bit3 = (v[2] >> 5) & 1;
+    const bit4 = (v[3] >> 7) & 1;
+    const bit5 = (v[3] >> 6) & 1;
+    const bit6 = (v[3] >> 5) & 1;
+
+    // Which extra bits go where depends on the submode
+    const one_hot = @as(u32, 1) << submode;
+    if (one_hot & 0x30 != 0) green |= bit0 << 6;
+    if (one_hot & 0x3A != 0) green |= bit1 << 5;
+    if (one_hot & 0x30 != 0) blue |= bit2 << 6;
+    if (one_hot & 0x3A != 0) blue |= bit3 << 5;
+    if (one_hot & 0x3D != 0) scale |= bit6 << 5;
+    if (one_hot & 0x2D != 0) scale |= bit5 << 6;
+    if (one_hot & 0x04 != 0) scale |= bit4 << 7;
+    if (one_hot & 0x3B != 0) red |= bit4 << 6;
+    if (one_hot & 0x04 != 0) red |= bit3 << 6;
+    if (one_hot & 0x10 != 0) red |= bit5 << 7;
+    if (one_hot & 0x0F != 0) red |= bit2 << 7;
+    if (one_hot & 0x05 != 0) red |= bit1 << 8;
+    if (one_hot & 0x0A != 0) red |= bit0 << 8;
+    if (one_hot & 0x05 != 0) red |= bit0 << 9;
+    if (one_hot & 0x02 != 0) red |= bit6 << 9;
+    if (one_hot & 0x01 != 0) red |= bit3 << 10;
+    if (one_hot & 0x02 != 0) red |= bit5 << 10;
+
+    // Up to 12 bits
+    const shifts = [6]u5{ 1, 1, 2, 3, 4, 5 };
+    const shift = shifts[submode];
+    red <<= shift;
+    green <<= shift;
+    blue <<= shift;
+    scale <<= shift;
+
+    // Below submode 5 green and blue are offsets from red
+    if (submode != 5) {
+        green = red - green;
+        blue = red - blue;
+    }
+
+    // Red was swapped with the largest channel
+    switch (major) {
+        1 => std.mem.swap(i32, &red, &green),
+        2 => std.mem.swap(i32, &red, &blue),
+        else => {},
+    }
+
+    const red0 = @max(red - scale, 0);
+    const green0 = @max(green - scale, 0);
+    const blue0 = @max(blue - scale, 0);
+    red = @max(red, 0);
+    green = @max(green, 0);
+    blue = @max(blue, 0);
+
+    return .{ .{ red0 << 4, green0 << 4, blue0 << 4, 0x7800 }, .{ red << 4, green << 4, blue << 4, 0x7800 } };
+}
+
+/// HDR RGB with both endpoints given.
+fn hdrRgb(v: [6]i32) [2][4]i32 {
+    const mode_bits: u3 = @intCast(((v[1] & 0x80) >> 7) | (((v[2] & 0x80) >> 7) << 1) | (((v[3] & 0x80) >> 7) << 2));
+    const major = ((v[4] & 0x80) >> 7) | (((v[5] & 0x80) >> 7) << 1);
+
+    // Both endpoints stored nearly directly
+    if (major == 3) {
+        return .{
+            .{ v[0] << 8, v[2] << 8, (v[4] & 0x7F) << 9, 0x7800 },
+            .{ v[1] << 8, v[3] << 8, (v[5] & 0x7F) << 9, 0x7800 },
+        };
+    }
+
+    var a = v[0] | ((v[1] & 0x40) << 2);
+    var b0 = v[2] & 0x3F;
+    var b1 = v[3] & 0x3F;
+    var c = v[1] & 0x3F;
+    var d0 = v[4] & 0x7F;
+    var d1 = v[5] & 0x7F;
+
+    const d_bits_table = [8]u5{ 7, 6, 7, 6, 5, 6, 5, 6 };
+    const d_bits = d_bits_table[mode_bits];
+
+    const bit0 = (v[2] >> 6) & 1;
+    const bit1 = (v[3] >> 6) & 1;
+    const bit2 = (v[4] >> 6) & 1;
+    const bit3 = (v[5] >> 6) & 1;
+    const bit4 = (v[4] >> 5) & 1;
+    const bit5 = (v[5] >> 5) & 1;
+
+    // Which extra bits go where depends on the mode
+    const one_hot = @as(u32, 1) << mode_bits;
+    if (one_hot & 0xA4 != 0) a |= bit0 << 9;
+    if (one_hot & 0x8 != 0) a |= bit2 << 9;
+    if (one_hot & 0x50 != 0) a |= bit4 << 9;
+    if (one_hot & 0x50 != 0) a |= bit5 << 10;
+    if (one_hot & 0xA0 != 0) a |= bit1 << 10;
+    if (one_hot & 0xC0 != 0) a |= bit2 << 11;
+    if (one_hot & 0x4 != 0) c |= bit1 << 6;
+    if (one_hot & 0xE8 != 0) c |= bit3 << 6;
+    if (one_hot & 0x20 != 0) c |= bit2 << 7;
+    if (one_hot & 0x5B != 0) {
+        b0 |= bit0 << 6;
+        b1 |= bit1 << 6;
+    }
+    if (one_hot & 0x12 != 0) {
+        b0 |= bit2 << 7;
+        b1 |= bit3 << 7;
+    }
+    if (one_hot & 0xAF != 0) {
+        d0 |= bit4 << 5;
+        d1 |= bit5 << 5;
+    }
+    if (one_hot & 0x5 != 0) {
+        d0 |= bit2 << 6;
+        d1 |= bit3 << 6;
+    }
+
+    d0 = signExtend(d0, d_bits);
+    d1 = signExtend(d1, d_bits);
+
+    // Up to 12 bits
+    const scale = @as(i32, 1) << @intCast((mode_bits >> 1) ^ 3);
+    a *= scale;
+    b0 *= scale;
+    b1 *= scale;
+    c *= scale;
+    d0 *= scale;
+    d1 *= scale;
+
+    var red1 = std.math.clamp(a, 0, 4095);
+    var green1 = std.math.clamp(a - b0, 0, 4095);
+    var blue1 = std.math.clamp(a - b1, 0, 4095);
+    var red0 = std.math.clamp(a - c, 0, 4095);
+    var green0 = std.math.clamp(a - b0 - c - d0, 0, 4095);
+    var blue0 = std.math.clamp(a - b1 - c - d1, 0, 4095);
+
+    // Red was swapped with the largest channel
+    switch (major) {
+        1 => {
+            std.mem.swap(i32, &red0, &green0);
+            std.mem.swap(i32, &red1, &green1);
+        },
+        2 => {
+            std.mem.swap(i32, &red0, &blue0);
+            std.mem.swap(i32, &red1, &blue1);
+        },
+        else => {},
+    }
+
+    return .{ .{ red0 << 4, green0 << 4, blue0 << 4, 0x7800 }, .{ red1 << 4, green1 << 4, blue1 << 4, 0x7800 } };
+}
+
+/// HDR alpha for both endpoints, either direct or a base and an offset.
+fn hdrAlpha(v6_in: i32, v7_in: i32) struct { i32, i32 } {
+    const mode_bits: u5 = @intCast(((v6_in >> 7) & 1) | ((v7_in >> 6) & 2));
+    var v6 = v6_in & 0x7F;
+    var v7 = v7_in & 0x7F;
+
+    if (mode_bits == 3) return .{ (v6 << 5) << 4, (v7 << 5) << 4 };
+
+    // 1 to 3 high bits of v7 extend the base, the rest is a signed offset
+    v6 |= (v7 << (mode_bits + 1)) & 0x780;
+    v7 &= @as(i32, 0x3F) >> mode_bits;
+    v7 ^= @as(i32, 32) >> mode_bits;
+    v7 -= @as(i32, 32) >> mode_bits;
+    v6 <<= 4 - mode_bits;
+    v7 *= @as(i32, 1) << (4 - mode_bits);
+    v7 = std.math.clamp(v6 + v7, 0, 0xFFF);
+    return .{ v6 << 4, v7 << 4 };
+}
+
+/// The low `count` bits of `value` as a signed number. Bits above them are dropped.
+fn signExtend(value: i32, count: u5) i32 {
+    const low = value & ((@as(i32, 1) << count) - 1);
+    const sign = @as(i32, 1) << (count - 1);
+    return if (low & sign != 0) low - (sign << 1) else low;
 }
 
 /// Moves the top bit of `a` into `b` and leaves `a` as a signed 6 bit offset.
@@ -810,7 +1168,7 @@ fn hash52(seed: u32) u32 {
 
 test "astc reserved block modes give the error color" {
     // An all zero block mode is reserved
-    const texels = decode(4, 4, 0, false);
+    const texels = decode(4, 4, .ldr, 0, false);
     for (texels) |t| try std.testing.expectEqual(error_color, t);
 }
 
@@ -818,10 +1176,10 @@ test "astc void extent" {
     // No extent, color (0x1234, 0x5678, 0x9ABC, 0xFFFF)
     const block: u128 = 0x1FC | (0b11 << 10) | (((@as(u128, 1) << 52) - 1) << 12) |
         (@as(u128, 0x1234) << 64) | (@as(u128, 0x5678) << 80) | (@as(u128, 0x9ABC) << 96) | (@as(u128, 0xFFFF) << 112);
-    for (decode(6, 6, block, false)) |t| try std.testing.expectEqual(RGBA8U{ .r = 0x12, .g = 0x56, .b = 0x9A, .a = 0xFF }, t);
+    for (decode(6, 6, .ldr, block, false)) |t| try std.testing.expectEqual(RGBA8U{ .r = 0x12, .g = 0x56, .b = 0x9A, .a = 0xFF }, t);
 
     // HDR constant colors aren't allowed in the LDR profile
-    for (decode(6, 6, block | (1 << 9), false)) |t| try std.testing.expectEqual(error_color, t);
+    for (decode(6, 6, .ldr, block | (1 << 9), false)) |t| try std.testing.expectEqual(error_color, t);
 }
 
 test "astc unquantization tables cover the full output range" {
@@ -853,4 +1211,32 @@ test "astc decode" {
 test "astc decode srgb" {
     try testing.expectDecodeHash(.astc_8x8, RGBA8U, "ziggy.astc8x8", .{ .width = 512, .height = 512 }, .{ .srgb = true }, 0xB42BB730);
     try testing.expectDecodeHash(.astc_5x4, RGBA8U, "alpha_gradient.astc5x4", .{ .width = 960, .height = 480 }, .{ .srgb = true }, 0x5A038680);
+}
+
+test "astc hdr decode" {
+    const RGBA16Fmt = pixel_formats.RGBA16F;
+    try testing.expectDecodeHash(.astc_hdr_4x4, RGBA16Fmt, "night.astchdr4x4", .{ .width = 1024, .height = 512 }, .{}, 0xB4B5A76F);
+    try testing.expectDecodeHash(.astc_hdr_6x6, RGBA16Fmt, "night.astchdr6x6", .{ .width = 1024, .height = 512 }, .{}, 0x9F270987);
+    try testing.expectDecodeHash(.astc_hdr_8x5, RGBA16Fmt, "night.astchdr8x5", .{ .width = 1024, .height = 512 }, .{}, 0x4898D200);
+    try testing.expectDecodeHash(.astc_hdr_12x12, RGBA16Fmt, "night.astchdr12x12", .{ .width = 1024, .height = 512 }, .{}, 0x25A6AC39);
+    // These use the HDR alpha modes
+    try testing.expectDecodeHash(.astc_hdr_6x6, RGBA16Fmt, "alpha_gradient.astchdr6x6", .{ .width = 960, .height = 480 }, .{}, 0x7E80F5F0);
+    try testing.expectDecodeHash(.astc_hdr_10x6, RGBA16Fmt, "alpha_gradient.astchdr10x6", .{ .width = 960, .height = 480 }, .{}, 0x623CB018);
+    try testing.expectDecodeHash(.astc_hdr_8x8, RGBA16Fmt, "alpha_gradient.astchdr8x8", .{ .width = 960, .height = 480 }, .{}, 0x150C5760);
+}
+
+test "astc hdr profile decodes ldr blocks" {
+    const RGBA16Fmt = pixel_formats.RGBA16F;
+    try testing.expectDecodeHash(.astc_hdr_4x4, RGBA16Fmt, "ziggy.astc4x4", .{ .width = 512, .height = 512 }, .{}, 0x2408C0E7);
+    try testing.expectDecodeHash(.astc_hdr_10x8, RGBA16Fmt, "alpha_gradient.astc10x8", .{ .width = 960, .height = 480 }, .{}, 0x6D9B5CE7);
+}
+
+test "astc hdr void extent and errors" {
+    // Half float constant color (1.0, 2.0, 0.5, 1.0)
+    const block: u128 = 0x1FC | (1 << 9) | (0b11 << 10) | (((@as(u128, 1) << 52) - 1) << 12) |
+        (@as(u128, 0x3C00) << 64) | (@as(u128, 0x4000) << 80) | (@as(u128, 0x3800) << 96) | (@as(u128, 0x3C00) << 112);
+    for (decode(4, 4, .hdr, block, false)) |t| try std.testing.expectEqual(RGBA16F{ .r = 1.0, .g = 2.0, .b = 0.5, .a = 1.0 }, t);
+
+    // Errors are NaN in the HDR profile
+    for (decode(4, 4, .hdr, 0, false)) |t| try std.testing.expect(std.math.isNan(t.r) and std.math.isNan(t.a));
 }

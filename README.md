@@ -11,7 +11,7 @@ It is currently focused on the BCn, ETC2/EAC and ASTC codecs as well as converti
 ## Supported Formats
 | Format | Decode | Encode | Notes |
 |---|---|---|---|
-| Raw | ✅ | ✅ | Supports any arbitrary pixel layout and can swizzle when converting. Some common ones are defined for convenience. |
+| Raw | ✅ | ✅ | Supports any arbitrary pixel layout and can swizzle when converting. Some common ones are defined for convenience, including the packed 5:6:5, 4:4:4:4, 5:5:5:1, 10:10:10:2, 11:11:10 float and RGB9E5 shared exponent formats. |
 | BC1 (S3TC DXT1) | ✅ | ✅ | BC1a is supported, any texel with alpha < 255 will be treated as fully transparent |
 | BC2 (S3TC DXT3) | ✅ | ✅ | |
 | BC3 (S3TC DXT5) | ✅ | ✅ | |
@@ -25,7 +25,7 @@ It is currently focused on the BCn, ETC2/EAC and ASTC codecs as well as converti
 | ETC2 RGBA8 | ✅ | ✅ | |
 | EAC R11 | ✅ | ✅ | Unsigned only for now, decodes to 16 bits |
 | EAC RG11 | ✅ | ✅ | Unsigned only for now, decodes to 16 bits |
-| ASTC | ✅ | ❌ | All 2D block sizes from 4x4 to 12x12, LDR profile. HDR blocks decode to the error color. Set `.srgb = true` for sRGB textures, which round slightly differently |
+| ASTC | ✅ | ❌ | All 2D block sizes from 4x4 to 12x12. `astc_4x4` and friends are the LDR profile and decode to 8 bits, set `.srgb = true` for sRGB textures, which round slightly differently. `astc_hdr_4x4` and friends are the HDR profile and decode to half floats. |
 
 ## Current State
 Texzel is still very early in development and the API is not stable, the code is not particularly clean or efficient.
@@ -75,7 +75,8 @@ Decoding, measured on a Ryzen 9 9950X3D. Output is compared with bcdec for BCn, 
 | EAC R11 | within 1 | ~0.95x |
 | EAC RG11 | within 1 | ~0.65x |
 | ASTC, mostly simple blocks | identical | 0.4x to 0.8x |
-| ASTC, detailed images | identical | 1.15x to 1.2x |
+| ASTC, detailed images | identical | 1.05x to 1.25x |
+| ASTC HDR | identical | 1.1x to 1.3x |
 
 BC1 to BC3 can be off by 1 because texzel widens the 5:6:5 endpoints to 8 bits before blending the in-between colors, and bcdec blends first. Both are within what the format allows. EAC is off by 1 from etcdec because the two round 11 bits to 16 differently. The 1.6x BC1 case is the 500x501 image.
 

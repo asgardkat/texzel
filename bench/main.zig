@@ -79,6 +79,10 @@ pub fn main(init: std.process.Init) !void {
     try b.decode(.astc_6x6, pf.RGBA8U, "night.astc6x6", night, .{});
     try b.decode(.astc_5x4, pf.RGBA8U, "alpha_gradient.astc5x4", gradient, .{});
     try b.decode(.astc_10x8, pf.RGBA8U, "alpha_gradient.astc10x8", gradient, .{});
+    try b.decode(.astc_hdr_4x4, pf.RGBA16F, "night.astchdr4x4", night, .{});
+    try b.decode(.astc_hdr_6x6, pf.RGBA16F, "night.astchdr6x6", night, .{});
+    try b.decode(.astc_hdr_12x12, pf.RGBA16F, "night.astchdr12x12", night, .{});
+    try b.decode(.astc_hdr_6x6, pf.RGBA16F, "alpha_gradient.astchdr6x6", gradient, .{});
 
     try b.out.print("\n{s:<34}{s:>10}  {s:<" ++ detail_width ++ "}{s:>8}\n", .{ "encode", "ms", "quality, decoded by bcdec/etcdec", "ratio" });
     try b.encode(.bc1, pf.RGBA8U, "ziggy.rgba", ziggy, &.{""});
@@ -331,6 +335,7 @@ const rg8_in_bgra: Layout = .{ .pixel_size = 4, .offsets = &.{ 2, 1 } };
 const r16: Layout = .{ .pixel_size = 2, .offsets = &.{0}, .kind = .u16 };
 const rg16: Layout = .{ .pixel_size = 4, .offsets = &.{ 0, 2 }, .kind = .u16 };
 const rgb16f: Layout = .{ .pixel_size = 6, .offsets = &.{ 0, 2, 4 }, .kind = .f16 };
+const rgba16f: Layout = .{ .pixel_size = 8, .offsets = &.{ 0, 2, 4, 6 }, .kind = .f16 };
 
 fn layoutOf(comptime PixelFormat: type) Layout {
     const names = [_][]const u8{ "r", "g", "b", "a" };
@@ -566,10 +571,10 @@ fn referenceDecoder(comptime codec: Codecs) Decoder {
     return decodersFor(codec, false)[0];
 }
 
-fn astcencDecoder(comptime block_width: u32, comptime block_height: u32) fn ([]const u8, Dimensions, []u8, usize) void {
+fn astcencDecoder(comptime block_width: u32, comptime block_height: u32, comptime profile: c_int) fn ([]const u8, Dimensions, []u8, usize) void {
     return struct {
         fn run(data: []const u8, dimensions: Dimensions, out: []u8, _: usize) void {
-            if (c.astcenc_bench_decompress(data.ptr, data.len, out.ptr, dimensions.width, dimensions.height, block_width, block_height, 0) == 0) {
+            if (c.astcenc_bench_decompress(data.ptr, data.len, out.ptr, dimensions.width, dimensions.height, block_width, block_height, profile) == 0) {
                 @panic("astcenc couldn't decompress");
             }
         }
@@ -584,7 +589,9 @@ fn isAstc(comptime codec: Codecs) bool {
 fn decodersFor(comptime codec: Codecs, signed: bool) []const Decoder {
     if (comptime isAstc(codec)) {
         const Block = codec.blockType();
-        return &.{.{ .name = "astcenc", .layout = rgba8, .run = astcencDecoder(Block.texel_width, Block.texel_height), .tight = true }};
+        const hdr = comptime std.mem.startsWith(u8, @tagName(codec), "astc_hdr");
+        const profile = if (hdr) c.ASTCENC_BENCH_HDR else c.ASTCENC_BENCH_LDR;
+        return &.{.{ .name = "astcenc", .layout = if (hdr) rgba16f else rgba8, .run = astcencDecoder(Block.texel_width, Block.texel_height, profile), .tight = true }};
     }
     return switch (codec) {
         .bc1 => &.{
