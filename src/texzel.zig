@@ -1,6 +1,6 @@
 //! A texture encoding/decoding library for Zig.
 //!
-//! Currently covers the BCn block codecs and converting between raw pixel formats.
+//! Currently covers the BCn and ETC2/EAC block codecs and converting between raw pixel formats.
 
 const std = @import("std");
 

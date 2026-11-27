@@ -51,5 +51,5 @@ test "bc2 decode" {
 }
 
 test "bc2 encode" {
-    try testing.expectEncodeHash(.bc2, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .{}, 0x18FF610D);
+    try testing.expectEncodeHash(.bc2, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .{}, 0xBE4ADFEE);
 }

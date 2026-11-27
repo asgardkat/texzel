@@ -37,6 +37,15 @@ pub const BGRA8U = extern struct {
     a: u8 = 255,
 };
 
+pub const R16U = extern struct {
+    r: u16 = 0,
+};
+
+pub const RG16U = extern struct {
+    r: u16 = 0,
+    g: u16 = 0,
+};
+
 pub const RGBA16U = extern struct {
     r: u16 = 0,
     g: u16 = 0,

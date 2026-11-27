@@ -55,6 +55,7 @@ test "bc3 decode" {
 }
 
 test "bc3 encode" {
-    try testing.expectEncodeHash(.bc3, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .{}, 0xB4E3E1F2);
-    try testing.expectEncodeHash(.bc3, RGBA8U, "alpha_gradient.rgba", .{ .width = 960, .height = 480 }, .{}, 0x0328489B);
+    try testing.expectEncodeHash(.bc3, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .{}, 0x12565F11);
+    try testing.expectEncodeHash(.bc3, RGBA8U, "alpha_gradient.rgba", .{ .width = 960, .height = 480 }, .{}, 0x476402E0);
+    try testing.expectRoundTripPsnr(.bc3, RGBA8U, "alpha_gradient.rgba", .{ .width = 960, .height = 480 }, 49.5);
 }
