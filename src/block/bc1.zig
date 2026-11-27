@@ -39,33 +39,39 @@ pub const BC1Block = extern struct {
 
     /// BC2 and BC3 color blocks always use the four color mode, whatever order the endpoints are in.
     pub fn decodeColors(self: *const BC1Block, four_color_only: bool) [texel_count]TexelFormat {
-        var solved_colors: [4]TexelFormat = undefined;
+        const c0 = self.colors[0];
+        const c1 = self.colors[1];
 
-        inline for (0..2) |i| {
-            const color = self.colors[i];
-            solved_colors[i] = conversion.convertTexel(color, TexelFormat);
-        }
+        // Tables give the same widening as the generic conversion, and the blends work on all four
+        // channels at once with constant divisors
+        const e0: @Vector(4, u32) = .{ @intCast(expand5[c0.r]), @intCast(expand6[c0.g]), @intCast(expand5[c0.b]), 255 };
+        const e1: @Vector(4, u32) = .{ @intCast(expand5[c1.r]), @intCast(expand6[c1.g]), @intCast(expand5[c1.b]), 255 };
 
-        const color0_bits = @as(u16, @bitCast(self.colors[0]));
-        const color1_bits = @as(u16, @bitCast(self.colors[1]));
-
-        if (four_color_only or color0_bits > color1_bits) {
-            solved_colors[2] = helpers.mixStruct(solved_colors[0], solved_colors[1], 2, 1);
-            solved_colors[3] = helpers.mixStruct(solved_colors[0], solved_colors[1], 1, 2);
+        var colors: [4]TexelFormat = .{ toTexel(e0), toTexel(e1), undefined, undefined };
+        if (four_color_only or isFourColor(self.colors)) {
+            colors[2] = toTexel((e0 * @as(@Vector(4, u32), @splat(2)) + e1) / @as(@Vector(4, u32), @splat(3)));
+            colors[3] = toTexel((e0 + e1 * @as(@Vector(4, u32), @splat(2))) / @as(@Vector(4, u32), @splat(3)));
         } else {
-            solved_colors[2] = helpers.mixStruct(solved_colors[0], solved_colors[1], 1, 1);
-            solved_colors[3] = .{ .r = 0, .g = 0, .b = 0, .a = 0 };
+            colors[2] = toTexel((e0 + e1) >> @splat(1));
+            colors[3] = .{ .r = 0, .g = 0, .b = 0, .a = 0 };
         }
 
         var mapped: [texel_count]TexelFormat = undefined;
         var index_bits = self.indices;
         inline for (0..texel_count) |i| {
-            const index = @as(u2, @truncate(index_bits & 0b11));
-            mapped[i] = solved_colors[index];
+            mapped[i] = colors[@as(u2, @truncate(index_bits))];
             index_bits >>= 2;
         }
-
         return mapped;
+    }
+
+    fn toTexel(v: @Vector(4, u32)) TexelFormat {
+        const c: [4]u32 = v;
+        return .{ .r = @intCast(c[0]), .g = @intCast(c[1]), .b = @intCast(c[2]), .a = @intCast(c[3]) };
+    }
+
+    fn isFourColor(colors: [2]Color) bool {
+        return @as(u16, @bitCast(colors[0])) > @as(u16, @bitCast(colors[1]));
     }
 
     /// The decoder's four colors, written out plainly so the encoder's faster version can be tested against it.

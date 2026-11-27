@@ -48,7 +48,7 @@ Contributions are very welcome!
 | [etcpak](https://github.com/wolfpld/etcpak) | BC3, BC4, BC7, ETC1, ETC2, EAC | BC1, BC3, BC4, BC5, BC7, ETC1, ETC2, EAC |
 | [astcenc](https://github.com/ARM-software/astc-encoder) | ASTC | |
 
-Decoders are checked against texzel's output. Every encoder, texzel included, is scored by decoding its output with bcdec or etcdec and comparing that to the source, so the quality numbers don't rely on texzel's decoder. Times are per image, single threaded. The ratio is texzel's time divided by the other library's, so lower is better for texzel and 1.0x means the same speed.
+Decoders are checked against texzel's output. Every encoder, texzel included, is scored by decoding its output with bcdec or etcdec and comparing that to the source, so the quality numbers don't rely on texzel's decoder. Times are per image, single threaded, with every library writing into an output buffer it reuses, so allocating memory and faulting in fresh pages isn't counted. The ratio is texzel's time divided by the other library's, so lower is better for texzel and 1.0x means the same speed.
 
 Arguments filter the rows, and `--min-ms` sets how long each measurement runs (300 by default):
 ```
@@ -61,24 +61,24 @@ Decoding, measured on a Ryzen 9 9950X3D. Output is compared with bcdec for BCn, 
 
 | Decode | Output | texzel vs bcdec / etcdec / astcenc |
 |---|---|---|
-| BC1 | within 1 | 1.15x to 1.6x |
-| BC2 | within 1 | ~1.3x |
-| BC3 | within 1 | 1.15x to 1.2x |
-| BC4 | identical | ~1.5x |
+| BC1 | within 1 | 1.05x to 1.25x |
+| BC2 | within 1 | ~1.2x |
+| BC3 | within 1 | 1.35x |
+| BC4 | identical | ~1.45x |
 | BC5 | identical | ~1.05x |
-| BC6 | identical | 1.3x to 1.4x |
-| BC7 | identical | ~0.9x |
-| ETC1 | identical | ~1.0x |
-| ETC2 RGB | identical | ~1.1x |
-| ETC2 RGBA1 | identical | ~1.3x |
-| ETC2 RGBA8 | identical | 1.1x to 1.2x |
+| BC6 | identical | 1.15x to 1.2x |
+| BC7 | identical | 0.8x to 0.85x |
+| ETC1 | identical | 1.05x to 1.2x |
+| ETC2 RGB | identical | ~1.2x |
+| ETC2 RGBA1 | identical | ~1.5x |
+| ETC2 RGBA8 | identical | 1.1x |
 | EAC R11 | within 1 | ~0.95x |
-| EAC RG11 | within 1 | ~0.65x |
-| ASTC, mostly simple blocks | identical | 0.4x to 0.8x |
-| ASTC, detailed images | identical | 1.05x to 1.25x |
-| ASTC HDR | identical | 1.1x to 1.3x |
+| EAC RG11 | within 1 | ~0.7x |
+| ASTC, mostly simple blocks | identical | 0.4x to 0.75x |
+| ASTC, detailed images | identical | 1.1x to 1.3x |
+| ASTC HDR | identical | 1.3x to 1.5x |
 
-BC1 to BC3 can be off by 1 because texzel widens the 5:6:5 endpoints to 8 bits before blending the in-between colors, and bcdec blends first. Both are within what the format allows. EAC is off by 1 from etcdec because the two round 11 bits to 16 differently. The 1.6x BC1 case is the 500x501 image.
+BC1 to BC3 can be off by 1 because texzel widens the 5:6:5 endpoints to 8 bits before blending the in-between colors, and bcdec blends first. Both are within what the format allows. EAC is off by 1 from etcdec because the two round 11 bits to 16 differently.
 
 Encoding, same machine. Quality is RGB PSNR as decoded by bcdec or etcdec, higher is better. Best and worst are the other encoders with the highest and lowest quality. The last column is texzel's time over each other encoder's, from its best case to its worst.
 

@@ -46,7 +46,8 @@ pub fn main(init: std.process.Init) !void {
         .min_ns = min_ms * std.time.ns_per_ms,
     };
 
-    try b.out.print("Times are per image. The ratio is texzel's time over theirs, so lower is better for texzel.\n", .{});
+    try b.out.print("Times are per image, each side writing into an output it reuses. The ratio is texzel's time\n", .{});
+    try b.out.print("over theirs, so lower is better for texzel.\n", .{});
     try b.out.print("Encode ratios are against the first texzel row.\n", .{});
 
     try b.out.print("\n{s:<34}{s:>10}  {s:<" ++ detail_width ++ "}{s:>8}\n", .{ "decode", "ms", "output vs texzel", "ratio" });
@@ -141,17 +142,19 @@ const Bench = struct {
 
         try b.out.print("{s} {s}\n", .{ @tagName(codec), name });
 
-        // Both sides allocate their output every run, so that cost is even
-        const Ctx = struct { b: Bench, data: []const u8, dimensions: Dimensions, options: codec.blockType().DecodeOptions };
-        const ours = try b.time(Ctx{ .b = b, .data = data, .dimensions = dimensions, .options = options }, struct {
+        // Every side decodes into an output it reuses, so allocating and faulting in fresh pages isn't
+        // timed. The warm up run in `time` touches it first.
+        const image = try texzel.newRawImage(b.gpa, PixelFormat, dimensions);
+        defer image.deinit();
+
+        const Ctx = struct { data: []const u8, dimensions: Dimensions, options: codec.blockType().DecodeOptions, pixels: []PixelFormat };
+        const ours = try b.time(Ctx{ .data = data, .dimensions = dimensions, .options = options, .pixels = image.data }, struct {
             fn run(ctx: Ctx) !void {
-                (try texzel.decode(ctx.b.gpa, codec, PixelFormat, ctx.dimensions, ctx.data, ctx.options)).deinit();
+                try texzel.block.helpers.decodeInto(codec.blockType(), PixelFormat, ctx.dimensions, ctx.data, ctx.options, ctx.pixels);
             }
         }.run);
         try b.row("texzel", ours, "", null);
 
-        const image = try texzel.decode(b.gpa, codec, PixelFormat, dimensions, data, options);
-        defer image.deinit();
         const our_view: View = .{ .pixels = image.asBuffer(), .stride = dimensions.width * @sizeOf(PixelFormat), .layout = comptime layoutOf(PixelFormat) };
 
         const signed = if (codec == .bc6) options.is_signed else false;
@@ -161,17 +164,17 @@ const Bench = struct {
                 continue;
             }
 
-            const DecoderCtx = struct { b: Bench, decoder: Decoder, data: []const u8, dimensions: Dimensions };
-            const theirs = try b.time(DecoderCtx{ .b = b, .decoder = decoder, .data = data, .dimensions = dimensions }, struct {
+            const out = try decoderOutput(b.gpa, decoder, dimensions);
+            defer b.gpa.free(out.backing);
+
+            const DecoderCtx = struct { decoder: Decoder, data: []const u8, dimensions: Dimensions, out: DecoderOutput };
+            const theirs = try b.time(DecoderCtx{ .decoder = decoder, .data = data, .dimensions = dimensions, .out = out }, struct {
                 fn run(ctx: DecoderCtx) !void {
-                    const out = try runDecoder(ctx.b.gpa, ctx.decoder, ctx.data, ctx.dimensions);
-                    ctx.b.gpa.free(out.backing);
+                    ctx.decoder.run(ctx.data, ctx.dimensions, ctx.out.bytes, ctx.out.stride);
                 }
             }.run);
 
-            const out = try runDecoder(b.gpa, decoder, data, dimensions);
-            defer b.gpa.free(out.backing);
-            const diff = compare(our_view, out.view, dimensions, our_view.layout.offsets.len, null);
+            const diff = compare(our_view, out.view(decoder.layout), dimensions, our_view.layout.offsets.len, null);
 
             var detail_buf: [128]u8 = undefined;
             var detail: std.Io.Writer = .fixed(&detail_buf);
@@ -214,16 +217,17 @@ const Bench = struct {
         inline for (presets) |preset| {
             const options: Options = if (preset.len == 0) .{} else @field(Options, preset);
 
-            const Ctx = struct { b: Bench, image: *const texzel.core.RawImageData(PixelFormat), options: Options };
-            const ms = try b.time(Ctx{ .b = b, .image = image, .options = options }, struct {
+            // Encoders write into an output they reuse too
+            const compressed = try b.gpa.alloc(u8, texzel.block.helpers.compressedSize(codec.blockType(), dimensions));
+            defer b.gpa.free(compressed);
+
+            const Ctx = struct { image: *const texzel.core.RawImageData(PixelFormat), options: Options, compressed: []u8 };
+            const ms = try b.time(Ctx{ .image = image, .options = options, .compressed = compressed }, struct {
                 fn run(ctx: Ctx) !void {
-                    ctx.b.gpa.free(try texzel.encode(ctx.b.gpa, codec, PixelFormat, ctx.image, ctx.options));
+                    try texzel.block.helpers.encodeInto(codec.blockType(), PixelFormat, ctx.image, ctx.options, ctx.compressed);
                 }
             }.run);
             if (texzel_ms == 0) texzel_ms = ms;
-
-            const compressed = try texzel.encode(b.gpa, codec, PixelFormat, image, options);
-            defer b.gpa.free(compressed);
 
             var name_buf: [64]u8 = undefined;
             const label_text = if (preset.len == 0) "texzel" else try std.fmt.bufPrint(&name_buf, "texzel {s}", .{preset});
@@ -241,19 +245,15 @@ const Bench = struct {
             const input = try relayout(b.gpa, source, dimensions, encoder.input);
             defer b.gpa.free(input.backing);
 
-            const size = blocksIn(dimensions) * @sizeOf(codec.blockType());
-            const Ctx = struct { b: Bench, encoder: Encoder, input: []const u8, dimensions: Dimensions, size: usize };
-            const ms = try b.time(Ctx{ .b = b, .encoder = encoder, .input = input.view.pixels, .dimensions = dimensions, .size = size }, struct {
+            const out = try alignedAlloc(b.gpa, blocksIn(dimensions) * @sizeOf(codec.blockType()));
+            defer b.gpa.free(out.backing);
+
+            const Ctx = struct { encoder: Encoder, input: []const u8, dimensions: Dimensions, out: []u8 };
+            const ms = try b.time(Ctx{ .encoder = encoder, .input = input.view.pixels, .dimensions = dimensions, .out = out.bytes }, struct {
                 fn run(ctx: Ctx) !void {
-                    const out = try alignedAlloc(ctx.b.gpa, ctx.size);
-                    defer ctx.b.gpa.free(out.backing);
-                    ctx.encoder.run(ctx.input, ctx.dimensions, out.bytes);
+                    ctx.encoder.run(ctx.input, ctx.dimensions, ctx.out);
                 }
             }.run);
-
-            const out = try alignedAlloc(b.gpa, size);
-            defer b.gpa.free(out.backing);
-            encoder.run(input.view.pixels, dimensions, out.bytes);
 
             var quality_buf: [64]u8 = undefined;
             try b.row(encoder.name, ms, try b.qualityText(codec, out.bytes, source, dimensions, quality, &quality_buf), texzel_ms / ms);
@@ -512,12 +512,28 @@ const Decoder = struct {
     tight: bool = false,
 };
 
-fn runDecoder(gpa: std.mem.Allocator, decoder: Decoder, data: []const u8, dimensions: Dimensions) !Owned {
+/// Somewhere for `decoder` to write an image.
+const DecoderOutput = struct {
+    backing: []u64,
+    bytes: []u8,
+    stride: usize,
+
+    fn view(out: DecoderOutput, layout: Layout) View {
+        return .{ .pixels = out.bytes, .stride = out.stride, .layout = layout };
+    }
+};
+
+fn decoderOutput(gpa: std.mem.Allocator, decoder: Decoder, dimensions: Dimensions) !DecoderOutput {
     const stride = if (decoder.tight) dimensions.width * decoder.layout.pixel_size else ((dimensions.width + 3) / 4) * 4 * decoder.layout.pixel_size;
     const rows = if (decoder.tight) dimensions.height else ((dimensions.height + 3) / 4) * 4;
     const out = try alignedAlloc(gpa, stride * rows);
-    decoder.run(data, dimensions, out.bytes, stride);
-    return .{ .backing = out.backing, .view = .{ .pixels = out.bytes, .stride = stride, .layout = decoder.layout } };
+    return .{ .backing = out.backing, .bytes = out.bytes, .stride = stride };
+}
+
+fn runDecoder(gpa: std.mem.Allocator, decoder: Decoder, data: []const u8, dimensions: Dimensions) !Owned {
+    const out = try decoderOutput(gpa, decoder, dimensions);
+    decoder.run(data, dimensions, out.bytes, out.stride);
+    return .{ .backing = out.backing, .view = out.view(decoder.layout) };
 }
 
 /// A decoder that writes a block straight into the image, like bcdec and etcdec.
