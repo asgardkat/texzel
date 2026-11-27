@@ -14,13 +14,32 @@ pub fn decodeImage(
     compressed_data: []const u8,
     options: BlockType.DecodeOptions,
 ) !*RawImageData(PixelFormat) {
-    const blocks = calculateBlocksInTexture(BlockType, dimensions);
-
-    if (compressed_data.len < blocks.size() * @sizeOf(BlockType)) return error.SourceTooSmall;
-    const compressed_blocks = std.mem.bytesAsSlice(BlockType, compressed_data[0 .. blocks.size() * @sizeOf(BlockType)]);
+    // Check before allocating
+    if (compressed_data.len < compressedSize(BlockType, dimensions)) return error.SourceTooSmall;
 
     const image_data = try RawImageData(PixelFormat).init(allocator, dimensions);
     errdefer image_data.deinit();
+
+    try decodeInto(BlockType, PixelFormat, dimensions, compressed_data, options, image_data.data);
+    return image_data;
+}
+
+/// Like `decodeImage`, but writes into `pixels`, which must hold at least `dimensions.size()` pixels.
+///
+/// Reusing a buffer skips allocating, and the page faults of writing to fresh memory, on every decode.
+pub fn decodeInto(
+    comptime BlockType: type,
+    comptime PixelFormat: type,
+    dimensions: Dimensions,
+    compressed_data: []const u8,
+    options: BlockType.DecodeOptions,
+    pixels: []PixelFormat,
+) !void {
+    const blocks = calculateBlocksInTexture(BlockType, dimensions);
+
+    if (compressed_data.len < compressedSize(BlockType, dimensions)) return error.SourceTooSmall;
+    if (pixels.len < dimensions.size()) return error.DestinationTooSmall;
+    const compressed_blocks = std.mem.bytesAsSlice(BlockType, compressed_data[0 .. blocks.size() * @sizeOf(BlockType)]);
 
     for (0..blocks.height) |by| {
         for (0..blocks.width) |bx| {
@@ -37,19 +56,22 @@ pub fn decodeImage(
             if (full_block) {
                 // Unrolled so the compiler can write straight from the decoder
                 inline for (0..BlockType.texel_height) |y| {
-                    const dst = image_data.data[(y0 + y) * dimensions.width + x0 ..][0..BlockType.texel_width];
+                    const dst = pixels[(y0 + y) * dimensions.width + x0 ..][0..BlockType.texel_width];
                     inline for (dst, 0..) |*out, x| out.* = convert(PixelFormat, texels[y * BlockType.texel_width + x]);
                 }
             } else {
                 for (0..rows) |y| {
-                    const dst = image_data.data[(y0 + y) * dimensions.width + x0 ..][0..cols];
+                    const dst = pixels[(y0 + y) * dimensions.width + x0 ..][0..cols];
                     for (dst, 0..) |*out, x| out.* = convert(PixelFormat, texels[y * BlockType.texel_width + x]);
                 }
             }
         }
     }
+}
 
-    return image_data;
+/// Bytes of `BlockType` blocks needed to cover `dimensions`.
+pub fn compressedSize(comptime BlockType: type, dimensions: Dimensions) usize {
+    return calculateBlocksInTexture(BlockType, dimensions).size() * @sizeOf(BlockType);
 }
 
 inline fn convert(comptime Target: type, texel: anytype) Target {
@@ -67,11 +89,27 @@ pub fn encodeImage(
     // The result is handed back as bytes, so the block type can't need extra alignment.
     comptime std.debug.assert(@alignOf(BlockType) == 1);
 
+    const compressed_blocks = try allocator.alloc(BlockType, calculateBlocksInTexture(BlockType, image_data.dimensions).size());
+    errdefer allocator.free(compressed_blocks);
+
+    try encodeInto(BlockType, PixelFormat, image_data, options, std.mem.sliceAsBytes(compressed_blocks));
+    return std.mem.sliceAsBytes(compressed_blocks);
+}
+
+/// Like `encodeImage`, but writes into `compressed`, which must hold at least `compressedSize` bytes.
+pub fn encodeInto(
+    comptime BlockType: type,
+    comptime PixelFormat: type,
+    image_data: *const RawImageData(PixelFormat),
+    options: BlockType.EncodeOptions,
+    compressed: []u8,
+) !void {
+    comptime std.debug.assert(@alignOf(BlockType) == 1);
+
     const dimensions = image_data.dimensions;
     const blocks = calculateBlocksInTexture(BlockType, dimensions);
-
-    const compressed_blocks = try allocator.alloc(BlockType, blocks.size());
-    errdefer allocator.free(compressed_blocks);
+    if (compressed.len < compressedSize(BlockType, dimensions)) return error.DestinationTooSmall;
+    const compressed_blocks = std.mem.bytesAsSlice(BlockType, compressed[0 .. blocks.size() * @sizeOf(BlockType)]);
 
     // Pixels past the edge reuse the last valid texel so padding doesn't skew the endpoints much.
     var last_valid: BlockType.TexelFormat = .{};
@@ -100,8 +138,6 @@ pub fn encodeImage(
             compressed_blocks[by * blocks.width + bx] = BlockType.encodeBlock(texels, options);
         }
     }
-
-    return std.mem.sliceAsBytes(compressed_blocks);
 }
 
 /// Weighted average of two ints, `(a * w0 + b * w1) / (w0 + w1)`.

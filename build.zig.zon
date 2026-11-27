@@ -2,12 +2,37 @@
     .name = .texzel,
     .version = "0.0.0",
     .fingerprint = 0xdbc0c12d58580bdf,
-    .minimum_zig_version = "0.18.0-dev.1301+ef2d38a82",
+    .minimum_zig_version = "0.18.0-dev.1311+3a0e028c5",
 
     .dependencies = .{
         .bcdec = .{
             .url = "git+https://github.com/iOrange/bcdec#80859ed3b7afb1c527a2a99d70c61457bea72d0c",
             .hash = "N-V-__8AANQ5KABD4SDtEbhDR81Z-8XmOeJ_qOXorg5AN-NG",
+            .lazy = true,
+        },
+        .etcdec = .{
+            .url = "git+https://github.com/iOrange/etcdec#972875d403ed8ac27e0f35c2f29d819e710a688a",
+            .hash = "N-V-__8AAC2OGABuwDFxnWwJ-wiADZ6mPyknEynYr_j0mDIF",
+            .lazy = true,
+        },
+        .stb = .{
+            .url = "git+https://github.com/nothings/stb#6b5799bae8a1fe3792691ef4b72ae26434c3e799",
+            .hash = "N-V-__8AAMNjVQBtQqFTqLXf4ajZ6COgMe1AG_STJHG4jkdj",
+            .lazy = true,
+        },
+        .bc7enc = .{
+            .url = "git+https://github.com/richgel999/bc7enc#f66c2e489b07138f2673a2fb3d27c1aa1d565c48",
+            .hash = "N-V-__8AAMOREQCkLDWM4F0ivcrN3FPw8CpB_XfN-tSoRWMx",
+            .lazy = true,
+        },
+        .etcpak = .{
+            .url = "git+https://github.com/wolfpld/etcpak#3d716e1550023dc5ff8b602636af8b76584e0b66",
+            .hash = "N-V-__8AAGQNKQAgCCOGSyxKFhkfyjTD86KDwSkrvFci9Liz",
+            .lazy = true,
+        },
+        .astcenc = .{
+            .url = "git+https://github.com/ARM-software/astc-encoder#11ca29241fbee55e5e65cfe0f6fc3449d1eaafdd",
+            .hash = "N-V-__8AAP1GgwIRDlxoZ76Zm06X3FMVkFLrQfX4MItjeD_l",
             .lazy = true,
         },
     },
