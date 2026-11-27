@@ -4,8 +4,11 @@
 
 #include "bc7enc.h"
 
-// bc7enc's setup functions are C99 inline definitions, this makes this file provide the real one
+// bc7enc's setup functions are C99 inline definitions, these make this file provide the real ones for
+// builds that don't inline them
 extern void bc7enc_compress_block_params_init(bc7enc_compress_block_params* p);
+extern void bc7enc_compress_block_params_init_linear_weights(bc7enc_compress_block_params* p);
+extern void bc7enc_compress_block_params_init_perceptual_weights(bc7enc_compress_block_params* p);
 
 static bc7enc_compress_block_params bc7enc_params[BC7ENC_MAX_UBER_LEVEL + 1];
 

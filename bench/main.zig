@@ -72,6 +72,13 @@ pub fn main(init: std.process.Init) !void {
     try b.decode(.etc2_rgba, pf.RGBA8U, "alpha_gradient.etc2a8", gradient, .{});
     try b.decode(.eac_r11, pf.R16U, "ziggy.eacr", ziggy, .{});
     try b.decode(.eac_rg11, pf.RG16U, "ziggy.eacrg", ziggy, .{});
+    try b.decode(.astc_4x4, pf.RGBA8U, "ziggy.astc4x4", ziggy, .{});
+    try b.decode(.astc_6x5, pf.RGBA8U, "ziggy.astc6x5", ziggy, .{});
+    try b.decode(.astc_8x8, pf.RGBA8U, "ziggy.astc8x8", ziggy, .{});
+    try b.decode(.astc_12x12, pf.RGBA8U, "ziggy.astc12x12", ziggy, .{});
+    try b.decode(.astc_6x6, pf.RGBA8U, "night.astc6x6", night, .{});
+    try b.decode(.astc_5x4, pf.RGBA8U, "alpha_gradient.astc5x4", gradient, .{});
+    try b.decode(.astc_10x8, pf.RGBA8U, "alpha_gradient.astc10x8", gradient, .{});
 
     try b.out.print("\n{s:<34}{s:>10}  {s:<" ++ detail_width ++ "}{s:>8}\n", .{ "encode", "ms", "quality, decoded by bcdec/etcdec", "ratio" });
     try b.encode(.bc1, pf.RGBA8U, "ziggy.rgba", ziggy, &.{""});
@@ -496,11 +503,14 @@ const Decoder = struct {
     /// Writes the image into `out`, which holds whole blocks with rows `stride` bytes apart.
     run: *const fn (data: []const u8, dimensions: Dimensions, out: []u8, stride: usize) void,
     whole_blocks_only: bool = false,
+    /// Writes rows exactly as wide as the image, not padded out to whole 4x4 blocks.
+    tight: bool = false,
 };
 
 fn runDecoder(gpa: std.mem.Allocator, decoder: Decoder, data: []const u8, dimensions: Dimensions) !Owned {
-    const stride = ((dimensions.width + 3) / 4) * 4 * decoder.layout.pixel_size;
-    const out = try alignedAlloc(gpa, stride * ((dimensions.height + 3) / 4) * 4);
+    const stride = if (decoder.tight) dimensions.width * decoder.layout.pixel_size else ((dimensions.width + 3) / 4) * 4 * decoder.layout.pixel_size;
+    const rows = if (decoder.tight) dimensions.height else ((dimensions.height + 3) / 4) * 4;
+    const out = try alignedAlloc(gpa, stride * rows);
     decoder.run(data, dimensions, out.bytes, stride);
     return .{ .backing = out.backing, .view = .{ .pixels = out.bytes, .stride = stride, .layout = decoder.layout } };
 }
@@ -556,8 +566,26 @@ fn referenceDecoder(comptime codec: Codecs) Decoder {
     return decodersFor(codec, false)[0];
 }
 
+fn astcencDecoder(comptime block_width: u32, comptime block_height: u32) fn ([]const u8, Dimensions, []u8, usize) void {
+    return struct {
+        fn run(data: []const u8, dimensions: Dimensions, out: []u8, _: usize) void {
+            if (c.astcenc_bench_decompress(data.ptr, data.len, out.ptr, dimensions.width, dimensions.height, block_width, block_height, 0) == 0) {
+                @panic("astcenc couldn't decompress");
+            }
+        }
+    }.run;
+}
+
+fn isAstc(comptime codec: Codecs) bool {
+    return comptime std.mem.startsWith(u8, @tagName(codec), "astc");
+}
+
 /// The first entry is the reference decoder used to score encoders.
 fn decodersFor(comptime codec: Codecs, signed: bool) []const Decoder {
+    if (comptime isAstc(codec)) {
+        const Block = codec.blockType();
+        return &.{.{ .name = "astcenc", .layout = rgba8, .run = astcencDecoder(Block.texel_width, Block.texel_height), .tight = true }};
+    }
     return switch (codec) {
         .bc1 => &.{
             .{ .name = "bcdec", .layout = rgba8, .run = pitchedDecoder(8, 4, c.bcdec_bc1) },
@@ -611,6 +639,7 @@ fn decodersFor(comptime codec: Codecs, signed: bool) []const Decoder {
             .{ .name = "etcdec", .layout = rg16, .run = pitchedDecoder(16, 4, c.etcdec_eac_rg11_u16) },
             .{ .name = "etcpak", .layout = rg8_in_rgba, .run = etcpakDecoder(c.ETCPAK_BENCH_EAC_RG), .whole_blocks_only = true },
         },
+        else => unreachable,
     };
 }
 
@@ -733,7 +762,7 @@ fn encodersFor(comptime codec: Codecs) []const Encoder {
         .eac_rg11 => &.{
             .{ .name = "etcpak", .input = rg8_in_bgra, .run = etcpakEncoder(c.ETCPAK_BENCH_EAC_RG), .whole_blocks_only = true },
         },
-        // Nothing else here encodes these
-        .bc2, .bc6, .etc2_rgba1 => &.{},
+        // Nothing else here encodes these, and texzel can't encode ASTC
+        else => &.{},
     };
 }

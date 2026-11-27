@@ -15,6 +15,20 @@ pub const Codecs = enum {
     etc2_rgba,
     eac_r11,
     eac_rg11,
+    astc_4x4,
+    astc_5x4,
+    astc_5x5,
+    astc_6x5,
+    astc_6x6,
+    astc_8x5,
+    astc_8x6,
+    astc_8x8,
+    astc_10x5,
+    astc_10x6,
+    astc_10x8,
+    astc_10x10,
+    astc_12x10,
+    astc_12x12,
 
     pub fn blockType(comptime codec: Codecs) type {
         return switch (codec) {
@@ -31,6 +45,20 @@ pub const Codecs = enum {
             .etc2_rgba => block.etc2.ETC2RGBABlock,
             .eac_r11 => block.eac.EACR11Block,
             .eac_rg11 => block.eac.EACRG11Block,
+            .astc_4x4 => block.astc.ASTCBlock(4, 4),
+            .astc_5x4 => block.astc.ASTCBlock(5, 4),
+            .astc_5x5 => block.astc.ASTCBlock(5, 5),
+            .astc_6x5 => block.astc.ASTCBlock(6, 5),
+            .astc_6x6 => block.astc.ASTCBlock(6, 6),
+            .astc_8x5 => block.astc.ASTCBlock(8, 5),
+            .astc_8x6 => block.astc.ASTCBlock(8, 6),
+            .astc_8x8 => block.astc.ASTCBlock(8, 8),
+            .astc_10x5 => block.astc.ASTCBlock(10, 5),
+            .astc_10x6 => block.astc.ASTCBlock(10, 6),
+            .astc_10x8 => block.astc.ASTCBlock(10, 8),
+            .astc_10x10 => block.astc.ASTCBlock(10, 10),
+            .astc_12x10 => block.astc.ASTCBlock(12, 10),
+            .astc_12x12 => block.astc.ASTCBlock(12, 12),
         };
     }
 };

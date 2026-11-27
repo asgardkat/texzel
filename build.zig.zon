@@ -30,6 +30,11 @@
             .hash = "N-V-__8AAGQNKQAgCCOGSyxKFhkfyjTD86KDwSkrvFci9Liz",
             .lazy = true,
         },
+        .astcenc = .{
+            .url = "git+https://github.com/ARM-software/astc-encoder#11ca29241fbee55e5e65cfe0f6fc3449d1eaafdd",
+            .hash = "N-V-__8AAP1GgwIRDlxoZ76Zm06X3FMVkFLrQfX4MItjeD_l",
+            .lazy = true,
+        },
     },
 
     .paths = .{

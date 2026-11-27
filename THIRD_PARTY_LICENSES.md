@@ -221,3 +221,13 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+### astc-encoder (astcenc)
+https://github.com/ARM-software/astc-encoder
+
+`zig build bench` builds it to compare against, and it made the ASTC reference files in `resources`. Licensed under the Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0.
+
+```
+Copyright 2011-2026 Arm Limited
+Copyright 2026 Olaf Bernstein
+```

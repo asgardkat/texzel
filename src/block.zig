@@ -8,5 +8,6 @@ pub const bc7 = @import("block/bc7.zig");
 pub const etc1 = @import("block/etc1.zig");
 pub const etc2 = @import("block/etc2.zig");
 pub const eac = @import("block/eac.zig");
+pub const astc = @import("block/astc.zig");
 
 pub const helpers = @import("block/helpers.zig");

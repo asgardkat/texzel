@@ -62,7 +62,7 @@ pub fn build(b: *std.Build) void {
 
 /// The C and C++ libraries the bench compares against, see bench/libs.h.
 const bench_libs = struct {
-    const names = [_][]const u8{ "bcdec", "etcdec", "stb", "bc7enc", "etcpak" };
+    const names = [_][]const u8{ "bcdec", "etcdec", "stb", "bc7enc", "etcpak", "astcenc" };
 
     /// `null` until every library has been fetched.
     fn module(
@@ -77,7 +77,7 @@ const bench_libs = struct {
             if (b.dependencyStep(bench_step, name, .{})) |d| dep.* = d else missing = true;
         }
         if (missing) return null;
-        const bcdec, const etcdec, const stb, const bc7enc, const etcpak = deps;
+        const bcdec, const etcdec, const stb, const bc7enc, const etcpak, const astcenc = deps;
 
         const t = b.addTranslateC(.{
             .root_source_file = b.path("bench/libs.h"),
@@ -110,7 +110,25 @@ const bench_libs = struct {
         });
         wolfpld.root_module.addCSourceFile(.{ .file = b.path("bench/libs_etcpak.cpp"), .flags = &cpp_flags });
 
-        for ([_]*std.Build.Step.Compile{ single_header, richgel, wolfpld }) |lib| mod.linkLibrary(lib);
+        // Only astcenc's decoder is needed, which its own define trims it down to. It picks SIMD from the target.
+        const arm = staticLib(b, "bench_astcenc", target, optimize, &.{ b.path("bench"), bcdec.path(""), etcdec.path(""), stb.path(""), astcenc.path("Source") });
+        arm.root_module.addCSourceFiles(.{
+            .root = astcenc.path("Source"),
+            .files = &.{
+                "astcenc_averages_and_directions.cpp",   "astcenc_block_sizes.cpp",                 "astcenc_color_quantize.cpp",
+                "astcenc_color_unquantize.cpp",          "astcenc_compress_symbolic.cpp",           "astcenc_compute_variance.cpp",
+                "astcenc_decompress_symbolic.cpp",       "astcenc_diagnostic_trace.cpp",            "astcenc_entry.cpp",
+                "astcenc_find_best_partitioning.cpp",    "astcenc_ideal_endpoints_and_weights.cpp", "astcenc_image.cpp",
+                "astcenc_integer_sequence.cpp",          "astcenc_lz_optimize.cpp",                 "astcenc_mathlib.cpp",
+                "astcenc_mathlib_softfloat.cpp",         "astcenc_partition_tables.cpp",            "astcenc_percentile_tables.cpp",
+                "astcenc_pick_best_endpoint_format.cpp", "astcenc_quantization.cpp",                "astcenc_symbolic_physical.cpp",
+                "astcenc_weight_align.cpp",              "astcenc_weight_quant_xfer_tables.cpp",
+            },
+            .flags = &(cpp_flags ++ [_][]const u8{"-DASTCENC_DECOMPRESS_ONLY"}),
+        });
+        arm.root_module.addCSourceFile(.{ .file = b.path("bench/libs_astcenc.cpp"), .flags = &cpp_flags });
+
+        for ([_]*std.Build.Step.Compile{ single_header, richgel, wolfpld, arm }) |lib| mod.linkLibrary(lib);
         return mod;
     }
 

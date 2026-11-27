@@ -53,6 +53,11 @@ void etcpak_bench_compress(int format, const uint32_t* src, uint64_t* dst, uint3
 // Takes the encode formats too. The ETC variants all decode the same way.
 void etcpak_bench_decompress(int format, const uint64_t* src, uint32_t* dst, uint32_t width, uint32_t height);
 
+// astcenc, decode only. Writes tightly packed RGBA8 rows the way its decode_unorm8 mode does.
+// Returns 0 if astcenc refused.
+int astcenc_bench_decompress(const uint8_t* data, size_t data_len, uint8_t* rgba, uint32_t width, uint32_t height,
+                             uint32_t block_width, uint32_t block_height, int srgb);
+
 #ifdef __cplusplus
 }
 #endif
