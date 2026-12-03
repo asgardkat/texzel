@@ -2,9 +2,14 @@
     .name = .texzel,
     .version = "0.0.0",
     .fingerprint = 0xdbc0c12d58580bdf,
-    .minimum_zig_version = "0.18.0-dev.1311+3a0e028c5",
+    .minimum_zig_version = "0.18.0-dev.1385+f20d3fbca",
 
     .dependencies = .{
+        .stb = .{
+            .url = "git+https://github.com/nothings/stb#6b5799bae8a1fe3792691ef4b72ae26434c3e799",
+            .hash = "N-V-__8AAMNjVQBtQqFTqLXf4ajZ6COgMe1AG_STJHG4jkdj",
+            .lazy = true,
+        },
         .bcdec = .{
             .url = "git+https://github.com/iOrange/bcdec#80859ed3b7afb1c527a2a99d70c61457bea72d0c",
             .hash = "N-V-__8AANQ5KABD4SDtEbhDR81Z-8XmOeJ_qOXorg5AN-NG",
@@ -13,11 +18,6 @@
         .etcdec = .{
             .url = "git+https://github.com/iOrange/etcdec#972875d403ed8ac27e0f35c2f29d819e710a688a",
             .hash = "N-V-__8AAC2OGABuwDFxnWwJ-wiADZ6mPyknEynYr_j0mDIF",
-            .lazy = true,
-        },
-        .stb = .{
-            .url = "git+https://github.com/nothings/stb#6b5799bae8a1fe3792691ef4b72ae26434c3e799",
-            .hash = "N-V-__8AAMNjVQBtQqFTqLXf4ajZ6COgMe1AG_STJHG4jkdj",
             .lazy = true,
         },
         .bc7enc = .{
