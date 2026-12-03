@@ -1,9 +1,13 @@
-//! DDS headers, and where each mip and slice is. Pixels pass through, for `texzel.decode` and `encode`.
+//! DDS headers, where each mip and slice is, and `decodeSurface` for any DXGI surface.
 
 const std = @import("std");
 
 const Codecs = @import("../codecs.zig").Codecs;
 const Dimensions = @import("../core/Dimensions.zig");
+const RawImageData = @import("../core/raw_image_data.zig").RawImageData;
+const block_helpers = @import("../block/helpers.zig");
+const conversion = @import("../core/conversion.zig");
+const texels = @import("../pixel_formats.zig");
 
 pub const Error = error{
     /// Not a DDS file, or its header doesn't make sense
@@ -294,6 +298,104 @@ pub const Texture = struct {
         const len = try d.mipSize(mip);
         return self.data[at..][0..len];
     }
+};
+
+pub const DecodeError = Error || error{OutOfMemory};
+
+/// One surface of `format`, rows of texels or blocks `pitch` bytes apart, as `Target`. Call `deinit` on it.
+pub fn decodeSurface(
+    allocator: std.mem.Allocator,
+    comptime Target: type,
+    format: Format,
+    dimensions: Dimensions,
+    pitch: usize,
+    bytes: []const u8,
+) DecodeError!*RawImageData(Target) {
+    const p = try format.pitch(dimensions);
+    if (pitch < p.row) return error.InvalidHeader;
+    if (bytes.len < pitch * (p.rows - 1) + p.row) return error.TruncatedData;
+    if (format.codec()) |codec| return decodeBlocks(allocator, Target, codec, format, dimensions, p.row, pitch, bytes);
+    inline for (plain_formats) |entry| {
+        if (std.mem.indexOfScalar(Format, entry[0], format) != null) {
+            const Texel = entry[1];
+            const image = try RawImageData(Target).init(allocator, dimensions);
+            for (0..dimensions.height) |y| {
+                const row = bytes[y * pitch ..];
+                for (image.data[y * dimensions.width ..][0..dimensions.width], 0..) |*out, x| {
+                    const texel = std.mem.bytesToValue(Texel, row[x * @sizeOf(Texel) ..][0..@sizeOf(Texel)]);
+                    out.* = conversion.convertTexel(texel, Target);
+                }
+            }
+            return image;
+        }
+    }
+    return error.UnsupportedFormat;
+}
+
+fn decodeBlocks(
+    allocator: std.mem.Allocator,
+    comptime Target: type,
+    codec: Codecs,
+    format: Format,
+    dimensions: Dimensions,
+    row: usize,
+    pitch: usize,
+    bytes: []const u8,
+) DecodeError!*RawImageData(Target) {
+    // Block decoding wants rows back to back
+    const rows = (try format.pitch(dimensions)).rows;
+    var packed_rows: []u8 = &.{};
+    defer allocator.free(packed_rows);
+    const blocks = if (pitch == row) bytes else blk: {
+        packed_rows = try allocator.alloc(u8, row * rows);
+        for (0..rows) |y| @memcpy(packed_rows[y * row ..][0..row], bytes[y * pitch ..][0..row]);
+        break :blk packed_rows;
+    };
+    return switch (codec) {
+        inline .bc1, .bc2, .bc3, .bc4, .bc4_snorm, .bc5, .bc5_snorm, .bc7 => |c| decodeWith(allocator, c, Target, dimensions, blocks, .{}),
+        .bc6 => decodeWith(allocator, .bc6, Target, dimensions, blocks, .{ .is_signed = format.isSignedBc6() }),
+        else => error.UnsupportedFormat,
+    };
+}
+
+fn decodeWith(allocator: std.mem.Allocator, comptime codec: Codecs, comptime Target: type, dimensions: Dimensions, blocks: []const u8, options: codec.blockType().DecodeOptions) DecodeError!*RawImageData(Target) {
+    return block_helpers.decodeImage(allocator, codec.blockType(), Target, dimensions, blocks, options) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => error.TruncatedData,
+    };
+}
+
+/// Uncompressed formats `decodeSurface` reads, and their texels. Typeless counts as unorm.
+const plain_formats = .{
+    .{ &[_]Format{ .r32g32b32a32_typeless, .r32g32b32a32_float }, extern struct { r: f32, g: f32, b: f32, a: f32 } },
+    .{ &[_]Format{ .r32g32b32_typeless, .r32g32b32_float }, extern struct { r: f32, g: f32, b: f32 } },
+    .{ &[_]Format{ .r16g16b16a16_typeless, .r16g16b16a16_float }, texels.RGBA16F },
+    .{ &[_]Format{.r16g16b16a16_unorm}, texels.RGBA16U },
+    .{ &[_]Format{.r16g16b16a16_snorm}, extern struct { r: i16, g: i16, b: i16, a: i16 } },
+    .{ &[_]Format{ .r32g32_typeless, .r32g32_float }, extern struct { r: f32, g: f32 } },
+    .{ &[_]Format{ .r10g10b10a2_typeless, .r10g10b10a2_unorm }, texels.A2B10G10R10U },
+    .{ &[_]Format{.r11g11b10_float}, texels.B10G11R11F },
+    .{ &[_]Format{ .r8g8b8a8_typeless, .r8g8b8a8_unorm, .r8g8b8a8_unorm_srgb }, texels.RGBA8U },
+    .{ &[_]Format{.r8g8b8a8_snorm}, extern struct { r: i8, g: i8, b: i8, a: i8 } },
+    .{ &[_]Format{ .r16g16_typeless, .r16g16_float }, extern struct { r: f16, g: f16 } },
+    .{ &[_]Format{.r16g16_unorm}, texels.RG16U },
+    .{ &[_]Format{.r16g16_snorm}, texels.RG16S },
+    .{ &[_]Format{ .r32_typeless, .r32_float }, extern struct { r: f32 } },
+    .{ &[_]Format{ .r8g8_typeless, .r8g8_unorm }, texels.RG8U },
+    .{ &[_]Format{.r8g8_snorm}, texels.RG8S },
+    .{ &[_]Format{ .r16_typeless, .r16_float }, extern struct { r: f16 } },
+    .{ &[_]Format{.r16_unorm}, texels.R16U },
+    .{ &[_]Format{.r16_snorm}, texels.R16S },
+    .{ &[_]Format{ .r8_typeless, .r8_unorm }, texels.R8U },
+    .{ &[_]Format{.r8_snorm}, texels.R8S },
+    .{ &[_]Format{.a8_unorm}, extern struct { a: u8 } },
+    .{ &[_]Format{.r9g9b9e5_sharedexp}, texels.E5B9G9R9F },
+    .{ &[_]Format{.b5g6r5_unorm}, texels.R5G6B5U },
+    .{ &[_]Format{.b5g5r5a1_unorm}, texels.A1R5G5B5U },
+    .{ &[_]Format{ .b8g8r8a8_typeless, .b8g8r8a8_unorm, .b8g8r8a8_unorm_srgb }, texels.BGRA8U },
+    // Alpha comes out as the target's default
+    .{ &[_]Format{ .b8g8r8x8_typeless, .b8g8r8x8_unorm, .b8g8r8x8_unorm_srgb }, extern struct { b: u8, g: u8, r: u8, x: u8 } },
+    .{ &[_]Format{.b4g4r4a4_unorm}, texels.A4R4G4B4U },
 };
 
 const magic = "DDS ";
@@ -754,4 +856,27 @@ test "a decoded DDS matches decoding the raw blocks" {
     const direct = try texzel.decode(testing.allocator, .bc7, texzel.pixel_formats.RGBA8U, d.mipDimensions(0), blocks, .{});
     defer direct.deinit();
     try testing.expectEqualSlices(u8, direct.asBuffer(), image.asBuffer());
+}
+
+test "surfaces decode from any pitch" {
+    const gpa = std.testing.allocator;
+    // Two BGRX texels a row, rows 12 bytes apart
+    const bgrx = [_]u8{ 10, 20, 30, 0, 40, 50, 60, 0, 99, 99, 99, 99, 1, 2, 3, 0, 4, 5, 6, 0 };
+    const image = try decodeSurface(gpa, texels.RGBA8U, .b8g8r8x8_unorm, .{ .width = 2, .height = 2 }, 12, &bgrx);
+    defer image.deinit();
+    try std.testing.expectEqualSlices(texels.RGBA8U, &.{ .{ .r = 30, .g = 20, .b = 10, .a = 255 }, .{ .r = 60, .g = 50, .b = 40, .a = 255 }, .{ .r = 3, .g = 2, .b = 1, .a = 255 }, .{ .r = 6, .g = 5, .b = 4, .a = 255 } }, image.data);
+
+    // A red BC1 block, its row padded to 16 bytes
+    const bc1 = [_]u8{ 0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0 } ++ @as([8]u8, @splat(0xEE));
+    const red = try decodeSurface(gpa, texels.RGBA16F, .bc1_unorm, .{ .width = 3, .height = 3 }, 16, &bc1);
+    defer red.deinit();
+    for (red.data) |t| try std.testing.expectEqual(texels.RGBA16F{ .r = 1, .g = 0, .b = 0, .a = 1 }, t);
+
+    const halves = [_]f16{ 0.5, -2 };
+    const r16f = try decodeSurface(gpa, texels.RGBA16F, .r16_float, .{ .width = 2, .height = 1 }, 4, std.mem.sliceAsBytes(&halves));
+    defer r16f.deinit();
+    try std.testing.expectEqual(texels.RGBA16F{ .r = -2, .g = 0, .b = 0, .a = 1 }, r16f.data[1]);
+
+    try std.testing.expectError(error.TruncatedData, decodeSurface(gpa, texels.RGBA8U, .r8g8b8a8_unorm, .{ .width = 2, .height = 3 }, 8, &bgrx));
+    try std.testing.expectError(error.UnsupportedFormat, decodeSurface(gpa, texels.RGBA8U, .r32g8x24_typeless, .{ .width = 1, .height = 1 }, 8, &bgrx));
 }
