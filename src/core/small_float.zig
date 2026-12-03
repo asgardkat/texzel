@@ -1,8 +1,4 @@
-//! The small unsigned floats packed formats use: 11 and 10 bit floats with a 5 bit exponent, and
-//! RGB9E5's shared exponent.
-//!
-//! The 11 and 10 bit floats are a half float without the sign and with a shorter mantissa, so they share
-//! its exponent bias of 15, its denormals, and its infinity and NaN encodings.
+//! Unsigned 11 and 10 bit floats (halves without sign, shorter mantissa) and RGB9E5's shared exponent.
 
 const std = @import("std");
 
@@ -18,9 +14,7 @@ pub fn toF32(value: u32, comptime mantissa_bits: u5) f32 {
     return std.math.ldexp(1 + m / scale, @as(i32, @intCast(exponent)) - 15);
 }
 
-/// An f32 to an unsigned float with a 5 bit exponent, rounding to nearest even.
-///
-/// Negative values become 0, and finite values too big for the format clamp to its largest finite value.
+/// An f32 as a 5 bit exponent unsigned float, rounded to even. Negatives are 0, big values clamp.
 pub fn fromF32(value: f32, comptime mantissa_bits: u5) u32 {
     const max_finite: u32 = (30 << mantissa_bits) | ((@as(u32, 1) << mantissa_bits) - 1);
     const infinity: u32 = 31 << mantissa_bits;
@@ -64,8 +58,7 @@ pub fn fromF32(value: f32, comptime mantissa_bits: u5) u32 {
 /// The largest value RGB9E5 can hold, (511 / 512) * 2^16.
 pub const rgb9e5_max: f32 = 65408;
 
-/// Three channels to RGB9E5's three 9 bit mantissas and shared 5 bit exponent, following
-/// EXT_texture_shared_exponent. Negative and NaN channels become 0.
+/// RGB to RGB9E5, per EXT_texture_shared_exponent. Negatives and NaN become 0.
 pub fn toRgb9e5(rgb: [3]f32) struct { mantissas: [3]u32, exponent: u32 } {
     var clamped: [3]f32 = undefined;
     for (&clamped, rgb) |*c, v| c.* = if (std.math.isNan(v)) 0 else std.math.clamp(v, 0, rgb9e5_max);

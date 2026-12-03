@@ -1,6 +1,4 @@
-//! A texture encoding/decoding library for Zig.
-//!
-//! Currently covers the BCn and ETC2/EAC block codecs and converting between raw pixel formats.
+//! Texture encoding and decoding: BCn, ETC2/EAC and ASTC, pixel conversion, and image and DDS files.
 
 const std = @import("std");
 
@@ -8,11 +6,9 @@ pub const core = @import("core.zig");
 pub const block = @import("block.zig");
 pub const pixel_formats = @import("pixel_formats.zig");
 pub const Codecs = @import("codecs.zig").Codecs;
+pub const container = @import("container.zig");
 
-/// Creates a `RawImageData` by copying pixels out of `buffer`.
-///
-/// `buffer` must hold at least `dimensions.size()` pixels of `PixelFormat`.
-/// Call `deinit` on the result when you're done with it.
+/// A copy of `buffer`'s pixels. Call `deinit` on it.
 pub fn rawImageFromBuffer(
     allocator: std.mem.Allocator,
     comptime PixelFormat: type,
@@ -22,9 +18,7 @@ pub fn rawImageFromBuffer(
     return core.RawImageData(PixelFormat).initFromBuffer(allocator, dimensions, buffer);
 }
 
-/// Creates a `RawImageData` with undefined contents.
-///
-/// Call `deinit` on the result when you're done with it.
+/// An image with undefined pixels. Call `deinit` on it.
 pub fn newRawImage(
     allocator: std.mem.Allocator,
     comptime PixelFormat: type,
@@ -33,10 +27,7 @@ pub fn newRawImage(
     return core.RawImageData(PixelFormat).init(allocator, dimensions);
 }
 
-/// Compresses `image_data` with `codec`.
-///
-/// Pixels are converted to the codec's texel format first if needed.
-/// The caller owns the returned bytes and must free them with `allocator`.
+/// `image_data` compressed with `codec`, converting pixels as needed. Free it with `allocator`.
 pub fn encode(
     allocator: std.mem.Allocator,
     comptime codec: Codecs,
@@ -47,10 +38,7 @@ pub fn encode(
     return block.helpers.encodeImage(allocator, codec.blockType(), PixelFormat, image_data, options);
 }
 
-/// Decompresses `compressed_data` encoded with `codec` into a `RawImageData` of `PixelFormat`.
-///
-/// Returns `error.SourceTooSmall` if `compressed_data` doesn't cover `dimensions`.
-/// Call `deinit` on the result when you're done with it.
+/// `compressed_data` decoded to `PixelFormat`, or `error.SourceTooSmall`. Call `deinit` on it.
 pub fn decode(
     allocator: std.mem.Allocator,
     comptime codec: Codecs,
@@ -62,10 +50,20 @@ pub fn decode(
     return block.helpers.decodeImage(allocator, codec.blockType(), PixelFormat, dimensions, compressed_data, options);
 }
 
+/// What `writeFile` can make.
+pub const FileFormat = container.FileFormat;
+
+/// An EXR, or with `-Dstb=true` PNG, JPEG, BMP, TGA or GIF, as `PixelFormat`. Call `deinit` on it.
+pub const readFile = container.read;
+
+/// `image` as a `format` file. PNG needs `-Dstb=true`. Free it with `allocator`.
+pub const writeFile = container.write;
+
 test {
     std.testing.refAllDecls(@This());
     std.testing.refAllDecls(core);
     std.testing.refAllDecls(block);
+    std.testing.refAllDecls(container);
 }
 
 test "packed formats work as codec inputs and outputs" {
@@ -92,4 +90,28 @@ test "packed formats work as codec inputs and outputs" {
     const compressed = try encode(gpa, .bc1, pixel_formats.R5G6B5U, image, .{});
     defer gpa.free(compressed);
     try std.testing.expectEqual(@as(usize, 8), compressed.len);
+}
+
+test "signed codecs take and give -1..1 floats" {
+    const gpa = std.testing.allocator;
+    const dims: core.Dimensions = .{ .width = 8, .height = 8 };
+    const image = try newRawImage(gpa, pixel_formats.RGB16F, dims);
+    defer image.deinit();
+    for (image.data, 0..) |*p, i| {
+        const x: f16 = @floatFromInt(i % 8);
+        const y: f16 = @floatFromInt(i / 8);
+        p.* = .{ .r = x / 3.5 - 1, .g = 1 - y / 3.5, .b = 0 };
+    }
+    inline for (.{ .bc4_snorm, .bc5_snorm, .eac_r11_snorm, .eac_rg11_snorm }) |codec| {
+        const compressed = try encode(gpa, codec, pixel_formats.RGB16F, image, .{});
+        defer gpa.free(compressed);
+        const back = try decode(gpa, codec, pixel_formats.RGB16F, dims, compressed, .{});
+        defer back.deinit();
+        const two = codec == .bc5_snorm or codec == .eac_rg11_snorm;
+        // A block spans 6/7 of a unit, so up to half a palette step off
+        for (image.data, back.data) |want, got| {
+            try std.testing.expectApproxEqAbs(want.r, got.r, 0.07);
+            try std.testing.expectApproxEqAbs(if (two) want.g else 0, got.g, 0.07);
+        }
+    }
 }

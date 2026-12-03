@@ -597,3 +597,72 @@ test "bc6 encode" {
     try testing.expectEncodeHash(.bc6, RGBA16F, "night.rgba16f", .{ .width = 1024, .height = 512 }, .default, 0xBFA36F5D);
     try testing.expectEncodeHash(.bc6, RGBA16F, "night.rgba16f", .{ .width = 1024, .height = 512 }, .slow, 0x530BF497);
 }
+
+test "bc6 signed encode" {
+    const signed: BC6Block.EncodeOptions = blk: {
+        var options = BC6Block.EncodeOptions.default;
+        options.is_signed = true;
+        break :blk options;
+    };
+    try testing.expectEncodeHash(.bc6, RGBA16F, "night.rgba16f", .{ .width = 1024, .height = 512 }, signed, 0xB88647A9);
+
+    // Negative values come back as well as positive ones do, and nearly as well as unsigned
+    const gpa = std.testing.allocator;
+    const texzel = @import("../texzel.zig");
+    const data = try testing.readResource("night.rgba16f");
+    defer gpa.free(data);
+    const dims: @import("../core/Dimensions.zig") = .{ .width = 1024, .height = 512 };
+    const image = try texzel.rawImageFromBuffer(gpa, RGBA16F, dims, data);
+    defer image.deinit();
+    const unsigned_error = try meanError(image, .default, false);
+    const positive_error = try meanError(image, signed, true);
+    try std.testing.expect(positive_error < unsigned_error * 1.1);
+    for (image.data) |*p| p.* = .{ .r = -p.r, .g = -p.g, .b = -p.b };
+    try std.testing.expectApproxEqRel(positive_error, try meanError(image, signed, true), 0.01);
+}
+
+/// Mean absolute RGB error of `image` through BC6 and back.
+fn meanError(image: anytype, options: BC6Block.EncodeOptions, signed: bool) !f64 {
+    const gpa = std.testing.allocator;
+    const texzel = @import("../texzel.zig");
+    const compressed = try texzel.encode(gpa, .bc6, RGBA16F, image, options);
+    defer gpa.free(compressed);
+    const back = try texzel.decode(gpa, .bc6, RGBA16F, image.dimensions, compressed, .{ .is_signed = signed });
+    defer back.deinit();
+    var sum: f64 = 0;
+    for (image.data, back.data) |a, b| {
+        inline for (.{ "r", "g", "b" }) |c| sum += @abs(@as(f64, @field(a, c)) - @as(f64, @field(b, c)));
+    }
+    return sum / @as(f64, @floatFromInt(image.data.len * 3));
+}
+
+test "bc6 signed blocks keep their sign in every mode" {
+    // Flat, small, huge and mixed blocks, so slow mode tries every mode on each
+    const ranges = [_][2]f32{ .{ -1.5, -1.5 }, .{ -0.01, 0.02 }, .{ -60000, 60000 }, .{ -3, 0.5 }, .{ -2, -1 }, .{ 100, 120 } };
+    for (ranges) |range| {
+        var texels: [16]RGBA16F = undefined;
+        for (&texels, 0..) |*t, i| {
+            const v: f16 = @floatCast(range[0] + (range[1] - range[0]) * @as(f32, @floatFromInt(i)) / 15);
+            t.* = .{ .r = v, .g = -v, .b = v / 2 };
+        }
+        inline for (.{ BC6Block.EncodeOptions.default, BC6Block.EncodeOptions.slow }) |preset| {
+            var options = preset;
+            options.is_signed = true;
+            const back = BC6Block.encodeBlock(texels, options).decodeBlock(.{ .is_signed = true });
+            // BC6 interpolates the halves' bits, so that's where to measure
+            const span = ordered(@floatCast(range[1])) - ordered(@floatCast(range[0]));
+            for (texels, back) |want, got| {
+                inline for (.{ "r", "g", "b" }) |c| {
+                    try std.testing.expect(@abs(ordered(@field(want, c)) - ordered(@field(got, c))) <= @divTrunc(span, 16) + 64);
+                }
+            }
+        }
+    }
+}
+
+/// A half's bits as a signed number, ordered like its value.
+fn ordered(half: f16) i32 {
+    const bits: u16 = @bitCast(half);
+    const magnitude: i32 = bits & 0x7FFF;
+    return if (bits & 0x8000 != 0) -magnitude else magnitude;
+}

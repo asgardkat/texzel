@@ -13,11 +13,9 @@ pub const BC1Block = extern struct {
     pub const texel_count = texel_width * texel_height;
 
     pub const EncodeOptions = struct {
-        /// Lets blocks use the three color mode, which gives texels with alpha below 128 a transparent index.
-        /// BC2 and BC3 turn this off, since their color blocks always decode in four color mode.
+        /// Three color mode, giving alpha below 128 a transparent index. Off for BC2 and BC3, which can't use it.
         allow_alpha: bool = true,
-        /// Times to re-fit the endpoints to the chosen indices. More is slower and a little better,
-        /// stopping early once a pass stops helping.
+        /// Times to refit endpoints to the indices, stopping once a pass doesn't help.
         refinement_passes: u8 = 1,
     };
 
@@ -74,7 +72,7 @@ pub const BC1Block = extern struct {
         return @as(u16, @bitCast(colors[0])) > @as(u16, @bitCast(colors[1]));
     }
 
-    /// The decoder's four colors, written out plainly so the encoder's faster version can be tested against it.
+    /// The decoder's four colors, plainly, to test the encoder's faster version against.
     fn palette(color0: Color, color1: Color, four_color: bool) [4]TexelFormat {
         var colors: [4]TexelFormat = undefined;
         colors[0] = conversion.convertTexel(color0, TexelFormat);
@@ -240,7 +238,7 @@ pub const BC1Block = extern struct {
             return .{ .block = .{ .colors = colors, .indices = indices }, .err = @intCast(@reduce(.Add, best_err)) };
         }
 
-        /// The endpoints that minimise the squared error for `block`'s indices, or `null` if they're all the same.
+        /// Least squares endpoints for `block`'s indices, or `null` if they're all the same.
         fn leastSquares(e: *const Encoder, block: BC1Block, mode: Mode) ?[2][3]f32 {
             const indices = (@as(@Vector(texel_count, u32), @splat(block.indices)) >> index_shifts) & @as(@Vector(texel_count, u32), @splat(3));
 

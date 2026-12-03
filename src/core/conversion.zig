@@ -14,16 +14,12 @@ pub fn convertTexelsWithSwizzle(comptime ResultTexel: type, input: anytype, comp
     return result;
 }
 
-/// Converts a slice of texels into `output`. See `convertTexel`.
-///
-/// `input` and `output` must have the same length.
+/// `convertTexel` over a slice, into `output` of the same length.
 pub fn convertTexelsDynamic(comptime ResultTexel: type, input: anytype, output: []ResultTexel) error{LengthMismatch}!void {
     return convertTexelsDynamicWithSwizzle(ResultTexel, input, output, struct {});
 }
 
-/// Converts a slice of texels into `output` with a swizzle. See `convertTexelWithSwizzle`.
-///
-/// `input` and `output` must have the same length.
+/// `convertTexelWithSwizzle` over a slice, into `output` of the same length.
 pub fn convertTexelsDynamicWithSwizzle(
     comptime ResultTexel: type,
     input: anytype,
@@ -34,24 +30,13 @@ pub fn convertTexelsDynamicWithSwizzle(
     for (input, output) |texel, *out| out.* = convertTexelWithSwizzle(texel, ResultTexel, SwizzleType);
 }
 
-/// Converts a texel from one format to another, preserving relative magnitudes.
-///
-/// Both the source texel and `TargetType` must be structs which only contain integers and floats.
-///
-/// Fields are matched by name. Fields missing from the source get the target's default value or 0,
-/// and source fields missing from the target are ignored.
-///
-/// Int to int uses `scaleBitWidth`. Float to float uses `@floatCast`.
-/// Int to float maps the int range to 0..1, and float to int clamps to 0..1 then scales to the int range.
+/// Converts between structs of ints and floats, matching fields by name. Missing fields get the target's
+/// default or 0. Unsigned ints are 0..1, signed ones snorm -1..1, and floats clamp to those ranges.
 pub fn convertTexel(source_texel: anytype, comptime TargetType: type) TargetType {
     return convertTexelWithSwizzle(source_texel, TargetType, struct {});
 }
 
-/// Like `convertTexel`, but lets you remap which source field feeds each target field.
-///
-/// `SwizzleType` is a struct whose fields are named after target fields and default to the
-/// source field name as a `[]const u8`. For example `struct { r: []const u8 = "a" }` reads
-/// the target's red channel from the source's alpha channel.
+/// `convertTexel` with fields remapped, like `struct { r: []const u8 = "a" }` for red from alpha.
 pub fn convertTexelWithSwizzle(
     source_texel: anytype,
     comptime TargetType: type,
@@ -92,26 +77,41 @@ fn convertField(value: anytype, comptime Target: type) Target {
     const Source = @TypeOf(value);
 
     return switch (@typeInfo(Target)) {
-        .int => switch (@typeInfo(Source)) {
-            .int => scaleBitWidth(value, Target),
+        .int => |target| switch (@typeInfo(Source)) {
+            .int => |source| if (source.signedness == target.signedness)
+                (if (target.signedness == .signed) scaleSnorm(value, Target) else scaleBitWidth(value, Target))
+            else
+                convertField(convertField(value, f64), Target),
             .float => {
+                const max: f64 = std.math.maxInt(Target);
+                if (target.signedness == .signed) return @intFromFloat(@round(std.math.clamp(value, -1.0, 1.0) * max));
                 const clamped = std.math.clamp(value, 0.0, 1.0);
-                return @intFromFloat(clamped * @as(f64, std.math.maxInt(Target)) + 0.5);
+                return @intFromFloat(clamped * max + 0.5);
             },
             else => @compileError("Unsupported source type for integer conversion"),
         },
         .float => switch (@typeInfo(Source)) {
             .float => @floatCast(value),
-            .int => @floatCast(@as(f64, @floatFromInt(value)) / @as(f64, std.math.maxInt(Source))),
+            .int => @floatCast(@max(@as(f64, @floatFromInt(value)) / @as(f64, std.math.maxInt(Source)), -1.0)),
             else => @compileError("Unsupported source type for float conversion"),
         },
         else => @compileError("Unsupported field type for conversion"),
     };
 }
 
-/// Scales an integer from one bit width to another so 0 stays 0 and max stays max.
-///
-/// Rounds to the nearest value, so `u5` 30 becomes `u8` 247 like the BCn formats expect.
+/// Scales a snorm int to another width, keeping -max, 0 and max, rounding to nearest.
+pub fn scaleSnorm(source_value: anytype, comptime TargetType: type) TargetType {
+    const SourceType = @TypeOf(source_value);
+    if (SourceType == TargetType) return @max(source_value, -std.math.maxInt(SourceType));
+
+    const source_max: i64 = std.math.maxInt(SourceType);
+    const target_max: i64 = std.math.maxInt(TargetType);
+    const scaled = @as(i64, @max(source_value, -std.math.maxInt(SourceType))) * target_max;
+    const half = if (scaled < 0) -@divTrunc(source_max, 2) else @divTrunc(source_max, 2);
+    return @intCast(@divTrunc(scaled + half, source_max));
+}
+
+/// Scales an int to another width, keeping 0 and max, rounding to nearest (`u5` 30 is `u8` 247).
 pub fn scaleBitWidth(source_value: anytype, comptime TargetType: type) TargetType {
     const SourceType = @TypeOf(source_value);
 
@@ -254,6 +254,25 @@ test scaleBitWidth {
     try std.testing.expectEqual(30, scaleBitWidth(@as(u8, 247), u5));
     try std.testing.expectEqual(0, scaleBitWidth(@as(u8, 4), u5));
     try std.testing.expectEqual(1, scaleBitWidth(@as(u8, 5), u5));
+}
+
+test scaleSnorm {
+    try std.testing.expectEqual(32767, scaleSnorm(@as(i8, 127), i16));
+    try std.testing.expectEqual(-32767, scaleSnorm(@as(i8, -128), i16));
+    try std.testing.expectEqual(-127, scaleSnorm(@as(i8, -128), i8));
+    try std.testing.expectEqual(1023, scaleSnorm(@as(i16, 32767), i11));
+    try std.testing.expectEqual(-1, scaleSnorm(@as(i16, -32), i11));
+    try std.testing.expectEqual(0, scaleSnorm(@as(i16, -15), i11));
+}
+
+test "signed fields are snorm" {
+    const S = struct { r: i8 = 0, g: i8 = 0 };
+    const F = struct { r: f32 = 0, g: f32 = 0 };
+    const U = struct { r: u8 = 0, g: u8 = 0 };
+    try std.testing.expectEqual(F{ .r = -1, .g = 1 }, convertTexel(S{ .r = -128, .g = 127 }, F));
+    try std.testing.expectEqual(S{ .r = -127, .g = 64 }, convertTexel(F{ .r = -2, .g = 0.5 }, S));
+    try std.testing.expectEqual(U{ .r = 0, .g = 255 }, convertTexel(S{ .r = -50, .g = 127 }, U));
+    try std.testing.expectEqual(S{ .r = 0, .g = 127 }, convertTexel(U{ .r = 0, .g = 255 }, S));
 }
 
 test convertTexels {

@@ -24,9 +24,7 @@ pub fn decodeImage(
     return image_data;
 }
 
-/// Like `decodeImage`, but writes into `pixels`, which must hold at least `dimensions.size()` pixels.
-///
-/// Reusing a buffer skips allocating, and the page faults of writing to fresh memory, on every decode.
+/// `decodeImage` into `pixels`, at least `dimensions.size()` of them, so a buffer can be reused.
 pub fn decodeInto(
     comptime BlockType: type,
     comptime PixelFormat: type,

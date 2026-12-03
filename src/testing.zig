@@ -56,9 +56,7 @@ pub fn expectEncodeHash(
     try std.testing.expectEqual(expected, std.hash.Crc32.hash(compressed));
 }
 
-/// Encodes then decodes the raw pixels in `resources/<name>` and checks the PSNR over every byte is at least `min_psnr`.
-///
-/// `PixelFormat` must have 8 bit channels.
+/// Checks `resources/<name>` survives an encode and decode with at least `min_psnr`. 8 bit channels only.
 pub fn expectRoundTripPsnr(
     comptime codec: Codecs,
     comptime PixelFormat: type,

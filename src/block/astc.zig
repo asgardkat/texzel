@@ -1,13 +1,5 @@
-//! ASTC decoding of 2D blocks, in the LDR and HDR profiles.
-//!
-//! Every block is 128 bits, stored little endian, whatever its footprint. Color endpoints are packed
-//! from the bottom of the block and the weights from the top down, both with integer sequence
-//! encoding. Follows the Khronos Data Format Specification's ASTC chapter, with astcenc as the
-//! reference for the details.
-//!
-//! The LDR profile decodes to 8 bits per channel the way the spec's decode_unorm8 mode does, and HDR
-//! blocks give the magenta error color. The HDR profile decodes to half floats, takes LDR blocks too,
-//! and gives NaN for errors.
+//! ASTC decoding of 2D blocks, per the Khronos spec with astcenc as reference.
+//! LDR decodes to 8 bits (like decode_unorm8, HDR blocks are magenta), HDR to halves (errors are NaN).
 
 const std = @import("std");
 
@@ -52,8 +44,7 @@ pub fn ASTCBlock(comptime width: u8, comptime height: u8, comptime profile: Prof
         pub const EncodeOptions = struct {};
         pub const DecodeOptions = switch (profile) {
             .ldr => struct {
-                /// sRGB textures blend their endpoints a little differently, which can change the lowest
-                /// bit. The output is still sRGB encoded, this doesn't convert it to linear.
+                /// Blends endpoints the sRGB way, which can change the lowest bit. Output stays sRGB encoded.
                 srgb: bool = false,
             },
             .hdr => struct {},
@@ -172,8 +163,7 @@ fn decode(comptime width: u8, comptime height: u8, comptime profile: Profile, bl
     const columns = axisSamples(width, mode.grid_width);
     const rows = axisSamples(height, mode.grid_height);
 
-    // Widen every endpoint to 16 bits up front so each texel blends its 4 channels at once. HDR
-    // endpoints already are. Alpha stays linear in sRGB textures.
+    // Widen endpoints to 16 bits (HDR already are) so texels blend 4 channels at once. sRGB alpha stays linear.
     var widened: [4][2]Channels = undefined;
     var hdr_lanes: [4]@Vector(4, bool) = undefined;
     for (endpoints[0..partition_count], widened[0..partition_count], hdr_lanes[0..partition_count]) |e, *w, *hdr| {
@@ -221,7 +211,7 @@ fn decode(comptime width: u8, comptime height: u8, comptime profile: Profile, bl
 /// The four channels of a texel, one per lane.
 const Channels = @Vector(4, u32);
 
-/// Endpoints are blended at 16 bits. Linear ones widen by repeating their byte, sRGB ones by adding a half.
+/// Endpoints blend at 16 bits, widened by repeating the byte, or adding a half for sRGB.
 fn widen(e: i32, srgb: bool) u32 {
     const v: u32 = @intCast(e);
     return (v << 8) | (if (srgb) 0x80 else v);

@@ -1,10 +1,5 @@
-//! Common raw pixel layouts. All of them can be viewed as raw bytes.
-//!
-//! Any struct with int or float fields works with the conversion functions, these are just for convenience.
-//!
-//! The packed formats are named after Vulkan's, which list channels from the most significant bit.
-//! A pixel format can also declare an `Unpacked` struct with `unpack` and `pack` functions, and the
-//! conversions go through those. The packed float formats do that.
+//! Common pixel layouts; any struct of ints and floats works too. Packed ones are named like Vulkan's,
+//! top bits first, and convert through their `Unpacked` struct.
 
 const small_float = @import("core/small_float.zig");
 
@@ -59,6 +54,28 @@ pub const RGBA16U = extern struct {
     a: u16 = 65535,
 };
 
+/// Snorm, -127..127 for -1..1. -128 is -1 too.
+pub const R8S = extern struct {
+    r: i8 = 0,
+};
+
+/// Snorm, like `R8S`.
+pub const RG8S = extern struct {
+    r: i8 = 0,
+    g: i8 = 0,
+};
+
+/// Snorm, -32767..32767 for -1..1.
+pub const R16S = extern struct {
+    r: i16 = 0,
+};
+
+/// Snorm, like `R16S`.
+pub const RG16S = extern struct {
+    r: i16 = 0,
+    g: i16 = 0,
+};
+
 pub const RGB16F = extern struct {
     r: f16 = 0,
     g: f16 = 0,
@@ -72,16 +89,14 @@ pub const RGBA16F = extern struct {
     a: f16 = 1.0,
 };
 
-/// Red in the top 5 bits, blue in the bottom 5. `VK_FORMAT_R5G6B5_UNORM_PACK16`, `DXGI_FORMAT_B5G6R5_UNORM`,
-/// `GL_UNSIGNED_SHORT_5_6_5` with `GL_RGB`.
+/// Red on top, blue at the bottom. `DXGI_FORMAT_B5G6R5_UNORM`.
 pub const R5G6B5U = bitpack struct(u16) {
     b: u5 = 0,
     g: u6 = 0,
     r: u5 = 0,
 };
 
-/// Red in the top 4 bits, alpha in the bottom 4. `VK_FORMAT_R4G4B4A4_UNORM_PACK16`,
-/// `GL_UNSIGNED_SHORT_4_4_4_4` with `GL_RGBA`.
+/// Red on top, alpha at the bottom. `VK_FORMAT_R4G4B4A4_UNORM_PACK16`.
 pub const R4G4B4A4U = bitpack struct(u16) {
     a: u4 = 15,
     b: u4 = 0,
@@ -89,8 +104,7 @@ pub const R4G4B4A4U = bitpack struct(u16) {
     r: u4 = 0,
 };
 
-/// Alpha in the top 4 bits, blue in the bottom 4. `VK_FORMAT_A4R4G4B4_UNORM_PACK16`,
-/// `DXGI_FORMAT_B4G4R4A4_UNORM`.
+/// Alpha on top, blue at the bottom. `DXGI_FORMAT_B4G4R4A4_UNORM`.
 pub const A4R4G4B4U = bitpack struct(u16) {
     b: u4 = 0,
     g: u4 = 0,
@@ -98,8 +112,7 @@ pub const A4R4G4B4U = bitpack struct(u16) {
     a: u4 = 15,
 };
 
-/// Red in the top 5 bits, alpha in the bottom bit. `VK_FORMAT_R5G5B5A1_UNORM_PACK16`,
-/// `GL_UNSIGNED_SHORT_5_5_5_1` with `GL_RGBA`.
+/// Red on top, alpha at the bottom. `VK_FORMAT_R5G5B5A1_UNORM_PACK16`.
 pub const R5G5B5A1U = bitpack struct(u16) {
     a: u1 = 1,
     b: u5 = 0,
@@ -107,8 +120,7 @@ pub const R5G5B5A1U = bitpack struct(u16) {
     r: u5 = 0,
 };
 
-/// Alpha in the top bit, blue in the bottom 5. `VK_FORMAT_A1R5G5B5_UNORM_PACK16`,
-/// `DXGI_FORMAT_B5G5R5A1_UNORM`.
+/// Alpha on top, blue at the bottom. `DXGI_FORMAT_B5G5R5A1_UNORM`.
 pub const A1R5G5B5U = bitpack struct(u16) {
     b: u5 = 0,
     g: u5 = 0,
@@ -116,8 +128,7 @@ pub const A1R5G5B5U = bitpack struct(u16) {
     a: u1 = 1,
 };
 
-/// Alpha in the top 2 bits, red in the bottom 10. `VK_FORMAT_A2B10G10R10_UNORM_PACK32`,
-/// `DXGI_FORMAT_R10G10B10A2_UNORM`, `GL_UNSIGNED_INT_2_10_10_10_REV` with `GL_RGBA`.
+/// Alpha on top, red at the bottom. `DXGI_FORMAT_R10G10B10A2_UNORM`.
 pub const A2B10G10R10U = bitpack struct(u32) {
     r: u10 = 0,
     g: u10 = 0,
@@ -125,10 +136,7 @@ pub const A2B10G10R10U = bitpack struct(u32) {
     a: u2 = 3,
 };
 
-/// Unsigned 11 bit floats for red and green and a 10 bit float for blue, red in the bottom bits.
-/// `VK_FORMAT_B10G11R11_UFLOAT_PACK32`, `DXGI_FORMAT_R11G11B10_FLOAT`, `GL_R11F_G11F_B10F`.
-///
-/// Packing rounds to nearest even, makes negatives 0 and clamps finite values to the largest one.
+/// 11:11:10 unsigned floats, red at the bottom. `DXGI_FORMAT_R11G11B10_FLOAT`. Negatives pack as 0.
 pub const B10G11R11F = extern struct {
     bits: u32 = 0,
 
@@ -147,10 +155,7 @@ pub const B10G11R11F = extern struct {
     }
 };
 
-/// Three 9 bit mantissas sharing a 5 bit exponent in the top bits, red in the bottom bits.
-/// `VK_FORMAT_E5B9G9R9_UFLOAT_PACK32`, `DXGI_FORMAT_R9G9B9E5_SHAREDEXP`, `GL_RGB9_E5`.
-///
-/// Packing follows `EXT_texture_shared_exponent`: negatives and NaN become 0, and values clamp to 65408.
+/// 9 bit mantissas, shared exponent on top, red at the bottom. `DXGI_FORMAT_R9G9B9E5_SHAREDEXP`.
 pub const E5B9G9R9F = extern struct {
     bits: u32 = 0,
 

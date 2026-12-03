@@ -1,10 +1,5 @@
-//! Shared code for the ETC1 and ETC2 color blocks.
-//!
-//! A color block is 64 bits stored big endian. It holds two base colors, a modifier table for each and
-//! a 2 bit selector per texel. ETC2 adds the T, H and planar modes by hiding them in differential
-//! blocks whose second base color would overflow, so ETC1 data decodes the same way under ETC2.
-//!
-//! Selectors are stored column by column, so texel (x, y) is at index `x * 4 + y`.
+//! ETC1 and ETC2 color blocks: 64 bits big endian, two base colors, a table each, and 2 bit selectors
+//! column by column (`x * 4 + y`). ETC2's T, H and planar modes hide in overflowing deltas.
 
 const std = @import("std");
 
@@ -559,12 +554,9 @@ fn encodePlanar(block: *const Block, best_err_so_far: u32) Encoded {
     return .{ .bits = bits, .err = err };
 }
 
-/// Sets the free bits next to a base color so `base + delta` lands outside 0..31.
-///
-/// The base's low 2 bits are `low` and the top 2 bits of the delta are `delta_low`. `base_shift` is where
-/// the three free high bits of the base start and `delta_sign` is the delta's sign bit.
+/// Sets a base color's 3 free high bits (at `base_shift`) so `base + delta` leaves 0..31.
 fn forceOverflow(low: i32, delta_low: i32, comptime base_shift: u6, comptime delta_sign: u6) u64 {
-    // A base of 28 + low with a positive delta goes past 31, or a base of low with a negative one goes under 0
+    // 28 + low plus a positive delta passes 31, low plus a negative one passes 0
     return if (low + delta_low >= 4) @as(u64, 0b111) << base_shift else @as(u64, 1) << delta_sign;
 }
 

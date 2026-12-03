@@ -28,9 +28,7 @@ pub fn RawImageData(comptime InPixelFormat: type) type {
             return image_data;
         }
 
-        /// Creates an image by copying pixels out of `buffer`. Free it with `deinit`.
-        ///
-        /// Returns `error.SourceTooSmall` if `buffer` holds fewer than `dimensions.size()` pixels.
+        /// A copy of `buffer`'s pixels, or `error.SourceTooSmall`. Free it with `deinit`.
         pub fn initFromBuffer(allocator: Allocator, dimensions: Dimensions, buffer: []const u8) !*Self {
             const bytes_needed = dimensions.size() * @sizeOf(PixelFormat);
             if (buffer.len < bytes_needed) return error.SourceTooSmall;

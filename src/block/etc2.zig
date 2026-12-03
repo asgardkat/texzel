@@ -30,9 +30,7 @@ pub const ETC2RGBBlock = extern struct {
     }
 };
 
-/// ETC2 RGB with punchthrough alpha, each texel is either opaque or fully transparent.
-///
-/// Encoding treats alpha below 128 as transparent. Transparent texels decode as all zeros.
+/// ETC2 RGB with punchthrough alpha. Alpha below 128 encodes as transparent, which decodes as all zeros.
 pub const ETC2RGBA1Block = extern struct {
     pub const TexelFormat = RGBA8U;
 
@@ -132,7 +130,7 @@ test "etc2 t mode" {
 }
 
 test "etc2 h mode" {
-    // Colors (2, 9, C) and (8, 1, 6). The first is smaller, so the distance index is 0b110 and the distance 41.
+    // Colors (2, 9, C) and (8, 1, 6); the first is smaller, so distance index 0b110, distance 41
     const bits: u64 = 0x94FA40B7_CCCCAAAA;
     try std.testing.expectEqual(etc.Mode.h, etc.modeOf(bits, .etc2));
     const rows = [4][4]u8{ .{ 75, 194, 245, 255 }, .{ 0, 112, 163, 255 }, .{ 177, 58, 143, 255 }, .{ 95, 0, 61, 255 } };
@@ -184,8 +182,7 @@ test "etc2 encoder picks the extra modes" {
 }
 
 test "etc encoder error matches decode" {
-    // Packing mistakes show up as the decoded block not matching what the encoder measured.
-    // night uses every mode, ziggy and alpha_gradient cover transparency.
+    // Packing mistakes show as decoded blocks not matching the encoder's error. night uses every mode.
     try expectEncoderErrorMatches("night.rgba", 1024, .etc1, true);
     try expectEncoderErrorMatches("night.rgba", 1024, .etc2, true);
     try expectEncoderErrorMatches("night.rgba", 1024, .etc2_punchthrough, true);

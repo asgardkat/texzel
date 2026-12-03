@@ -6,7 +6,11 @@ pub const Codecs = enum {
     bc2,
     bc3,
     bc4,
+    /// Signed BC4, as `pixel_formats.R8S`
+    bc4_snorm,
     bc5,
+    /// Signed BC5, as `pixel_formats.RG8S`
+    bc5_snorm,
     bc6,
     bc7,
     etc1,
@@ -15,6 +19,10 @@ pub const Codecs = enum {
     etc2_rgba,
     eac_r11,
     eac_rg11,
+    /// Signed EAC R11, as `pixel_formats.R16S`
+    eac_r11_snorm,
+    /// Signed EAC RG11, as `pixel_formats.RG16S`
+    eac_rg11_snorm,
     astc_4x4,
     astc_5x4,
     astc_5x5,
@@ -50,7 +58,9 @@ pub const Codecs = enum {
             .bc2 => block.bc2.BC2Block,
             .bc3 => block.bc3.BC3Block,
             .bc4 => block.bc4.BC4Block,
+            .bc4_snorm => block.bc4.BC4SBlock,
             .bc5 => block.bc5.BC5Block,
+            .bc5_snorm => block.bc5.BC5SBlock,
             .bc6 => block.bc6.BC6Block,
             .bc7 => block.bc7.BC7Block,
             .etc1 => block.etc1.ETC1Block,
@@ -59,6 +69,8 @@ pub const Codecs = enum {
             .etc2_rgba => block.etc2.ETC2RGBABlock,
             .eac_r11 => block.eac.EACR11Block,
             .eac_rg11 => block.eac.EACRG11Block,
+            .eac_r11_snorm => block.eac.EACR11SBlock,
+            .eac_rg11_snorm => block.eac.EACRG11SBlock,
             .astc_4x4 => block.astc.ASTCBlock(4, 4, .ldr),
             .astc_5x4 => block.astc.ASTCBlock(5, 4, .ldr),
             .astc_5x5 => block.astc.ASTCBlock(5, 5, .ldr),

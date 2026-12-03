@@ -14,6 +14,8 @@ pub const Settings = struct {
     fast_skip_threshold: u32,
     refine_iterations_1p: u32,
     refine_iterations_2p: u32,
+    /// Signed BC6H (`BC6H_SF16`): negative values are kept, decode with `.is_signed = true`
+    is_signed: bool = false,
 
     pub const default = basic;
 
@@ -74,31 +76,38 @@ pub fn createEncoder(raw_texels: [BC6Block.texel_count]BC6Block.TexelFormat, opt
             const texel_idx = y * BC6Block.texel_width + x;
             const texel = raw_texels[texel_idx];
 
-            const r: u16 = @bitCast(texel.r);
-            const g: u16 = @bitCast(texel.g);
-            const b: u16 = @bitCast(texel.b);
-            const a: u16 = @bitCast(texel.a);
-
-            encoder.block[y * 4 + x] = @floatFromInt(r);
-            encoder.block[16 + y * 4 + x] = @floatFromInt(g);
-            encoder.block[32 + y * 4 + x] = @floatFromInt(b);
-            encoder.block[48 + y * 4 + x] = @floatFromInt(a);
+            const signed = options.is_signed;
+            encoder.block[y * 4 + x] = halfValue(texel.r, signed);
+            encoder.block[16 + y * 4 + x] = halfValue(texel.g, signed);
+            encoder.block[32 + y * 4 + x] = halfValue(texel.b, signed);
+            encoder.block[48 + y * 4 + x] = halfValue(texel.a, signed);
         }
     }
 
     return encoder;
 }
 
+/// A half's bits as a number that orders like its value. Signed keeps the sign, without infinity or NaN.
+fn halfValue(half: f16, signed: bool) f32 {
+    const bits: u16 = @bitCast(half);
+    if (!signed) return @floatFromInt(bits);
+    const magnitude: f32 = @floatFromInt(@min(bits & 0x7FFF, 0x7BFF));
+    return if (bits & 0x8000 != 0) -magnitude else magnitude;
+}
+
 pub fn setupEncoder(encoder: *BC6Enc) void {
     for (0..3) |p| {
         encoder.rgb_bounds[p] = std.math.floatMax(f32);
-        encoder.rgb_bounds[p + 3] = 0.0;
+        encoder.rgb_bounds[p + 3] = -std.math.floatMax(f32);
     }
+
+    // The decoder scales its result by 31 / 64, or 31 / 32 signed, so undo that
+    const scale: f32 = if (encoder.settings.is_signed) 32.0 else 64.0;
 
     // Find min/max bounds
     for (0..3) |p| {
         for (0..16) |k| {
-            const value = (encoder.block[p * 16 + k] / 31.0) * 64.0;
+            const value = (encoder.block[p * 16 + k] / 31.0) * scale;
             encoder.block[p * 16 + k] = value;
             encoder.rgb_bounds[p] = @min(encoder.rgb_bounds[p], value);
             encoder.rgb_bounds[3 + p] = @max(encoder.rgb_bounds[3 + p], value);
@@ -239,6 +248,7 @@ fn encCode1p(encoder: *BC6Enc, qep: *[24]i32, qblock: *[2]u32, mode: usize) void
     var pos: u32 = 0;
 
     var packed_data: [4]u32 = @splat(0);
+    encoder.twosComplement(qep, 1);
     bc6Pack(&packed_data, qep, mode);
 
     // Mode
@@ -337,6 +347,7 @@ fn encCode2p(encoder: *BC6Enc, qep: *[24]i32, qblock: *[2]u32, part_id: i32, mod
     var pos: u32 = 0;
 
     var packed_data: [4]u32 = @splat(0);
+    encoder.twosComplement(qep, 2);
     bc6Pack(&packed_data, qep, mode);
 
     // Mode
@@ -398,6 +409,36 @@ fn computeQBoundsCore(encoder: *BC6Enc, rgb_span: [3]f32) void {
     encoder.epQuantBC6H8(&bounds, encoder.epb, 1);
 }
 
+/// Signed endpoints as `bits` wide two's complement, as stored. Deltas survive, the base being wider.
+fn twosComplement(encoder: *const BC6Enc, qep: *[24]i32, pairs: u32) void {
+    if (!encoder.settings.is_signed) return;
+    const mask = std.math.shl(i32, 1, encoder.epb) - 1;
+    for (qep[0 .. 8 * pairs]) |*q| q.* &= mask;
+}
+
+/// Signed endpoints go from -max to max, max being 2^(bits-1) - 1, for -32767..32767.
+fn epQuantSigned(out: []i32, ep: []const f32, bits: u32) void {
+    const max = std.math.shl(i32, 1, bits - 1) - 1;
+    const fmax: f32 = @floatFromInt(max);
+    for (out, ep) |*q, v| {
+        const vi: i32 = @intFromFloat(std.math.clamp(@round(v / 32767.0 * fmax), -fmax, fmax));
+        q.* = vi;
+    }
+}
+
+/// The signed decoder's unquantize.
+fn unpackToSF16(v: i32, bits: u32) i32 {
+    if (bits >= 16) return v;
+    const magnitude: i32 = @intCast(@abs(v));
+    const unquantized = if (magnitude == 0)
+        0
+    else if (magnitude >= std.math.shl(i32, 1, bits - 1) - 1)
+        0x7FFF
+    else
+        std.math.shr(i32, (magnitude << 15) + 0x4000, bits - 1);
+    return if (v < 0) -unquantized else unquantized;
+}
+
 fn epQuantBC6(qep: *[24]i32, ep: *[24]f32, bits: u32, pairs: u32) void {
     const levels = std.math.shl(i32, 1, bits);
 
@@ -419,7 +460,7 @@ fn epDequantBC6(ep: *[24]f32, qep: *[24]i32, bits: u32, pairs: u32) void {
 fn epQuantDequantBC6(encoder: *BC6Enc, qep: *[24]i32, ep: *[24]f32, pairs: u32) void {
     const bits = encoder.epb;
 
-    epQuantBC6(qep, ep, bits, pairs);
+    if (encoder.settings.is_signed) epQuantSigned(qep[0 .. 8 * pairs], ep[0 .. 8 * pairs], bits) else epQuantBC6(qep, ep, bits, pairs);
 
     for (0..2 * pairs) |i| {
         for (0..3) |p| {
@@ -427,10 +468,13 @@ fn epQuantDequantBC6(encoder: *BC6Enc, qep: *[24]i32, ep: *[24]f32, pairs: u32) 
         }
     }
 
-    epDequantBC6(ep, qep, bits, pairs);
+    if (encoder.settings.is_signed) {
+        for (0..8 * pairs) |i| ep[i] = @floatFromInt(unpackToSF16(qep[i], bits));
+    } else epDequantBC6(ep, qep, bits, pairs);
 }
 
 fn epQuantBC6H8(encoder: *BC6Enc, ep: *[8]f32, bits: u32, pairs: u32) void {
+    if (encoder.settings.is_signed) return epQuantSigned(encoder.qbounds[0 .. 8 * pairs], ep[0 .. 8 * pairs], bits);
     const levels = std.math.shl(i32, 1, bits);
     const flevels = @as(f32, @floatFromInt(levels - 1));
 
