@@ -89,6 +89,13 @@ pub const RGBA16F = extern struct {
     a: f16 = 1.0,
 };
 
+pub const RGBA32F = extern struct {
+    r: f32 = 0,
+    g: f32 = 0,
+    b: f32 = 0,
+    a: f32 = 1.0,
+};
+
 /// Red on top, blue at the bottom. `DXGI_FORMAT_B5G6R5_UNORM`.
 pub const R5G6B5U = bitpack struct(u16) {
     b: u5 = 0,

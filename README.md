@@ -30,6 +30,10 @@ Early days: the API may change. Please open an issue if a texture decodes wrong.
 - PNG, JPEG, BMP, TGA and GIF through [stb_image](https://github.com/nothings/stb), only with `-Dstb=true` as it's C. Writes PNG.
 - `container.dds` reads and writes DDS: DX10 and legacy headers, arrays, cubemaps, 3D textures and mips. `Format.codec` gives each format's codec.
 
+## Mips
+
+`core.mips.generate` makes the levels below an image, down to 1 x 1, in any pixel format: averaged in float over the area each texel covers, so odd sizes work, in linear light for sRGB images (`.srgb = true`), colour weighted by alpha so clear texels don't darken edges, and clear texels given their neighbours' colour so bilinear sampling doesn't either. `core.mips.bleed` does that last part to an image of your own.
+
 ## Usage
 
 ```
