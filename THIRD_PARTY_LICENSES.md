@@ -47,6 +47,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
+### KTX-Software
+https://github.com/KhronosGroup/KTX-Software
+
+`container.ktx2` writes data format descriptors the way its dfdutils does. Available under the Apache License 2.0, at https://www.apache.org/licenses/LICENSE-2.0.
+
 ### block_compression
 https://github.com/hasenbanck/block_compression
 

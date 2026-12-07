@@ -1,4 +1,4 @@
-//! Texture files. `read` and `write` handle single image ones; DDS has its own API in `dds`.
+//! Texture files. `read` and `write` handle single image ones; DDS and KTX2 have their own APIs.
 
 const std = @import("std");
 const RawImageData = @import("core/raw_image_data.zig").RawImageData;
@@ -9,6 +9,7 @@ pub const exr = @import("container/exr.zig");
 pub const png = @import("container/png.zig");
 pub const bmp = @import("container/bmp.zig");
 pub const tga = @import("container/tga.zig");
+pub const ktx2 = @import("container/ktx2.zig");
 
 /// What `write` can make.
 pub const FileFormat = enum {

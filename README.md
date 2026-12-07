@@ -31,6 +31,7 @@ Early days: the API may change. Please open an issue if a texture decodes wrong.
 - TGA: true color, gray and color mapped, raw or RLE. Writes 24 bit, or 32 with alpha, RLE by default.
 - EXR: scanline files, uncompressed, RLE, ZIPS or ZIP, half or float. Not PIZ, PXR24, B44, DWA, tiled, deep or multipart.
 - `container.dds` reads and writes DDS: DX10 and legacy headers, arrays, cubemaps, 3D textures and mips. `Format.codec` gives each format's codec.
+- `container.ktx2` reads and writes KTX2 the same way, in any format texzel decodes, including ETC, EAC and ASTC. Reads zstd and zlib supercompression, writes zlib. Not Basis Universal. `Format.fromDxgi` and `toDxgi` map between the two.
 
 ## Mips
 
@@ -72,6 +73,6 @@ Texzel tracks Zig master, see `minimum_zig_version` in [build.zig.zon](build.zig
 
 MIT, see [LICENSE](LICENSE). 
 
-BC6 and BC7 are based on [bcdec](https://github.com/iOrange/bcdec) and [block_compression](https://github.com/hasenbanck/block_compression).
+BC6 and BC7 are based on [bcdec](https://github.com/iOrange/bcdec) and [block_compression](https://github.com/hasenbanck/block_compression). KTX2's data format descriptors follow [KTX-Software](https://github.com/KhronosGroup/KTX-Software)'s dfdutils.
 
 Third-party notices and test image licenses are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
