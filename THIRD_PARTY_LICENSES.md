@@ -9,6 +9,7 @@ https://github.com/ziglang/logo
 Zig Logo: Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
 Zig Mascots (Ziggy, Zero): Attribution 4.0 International (CC BY 4.0).
 ```
+The PNG, BMP and TGA files in `resources/files` are Ziggy, shrunk.
 
 ### Other
 * Alpha Gradient
@@ -134,10 +135,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### stb_dxt, stb_image and stb_image_write
+### stb_dxt
 https://github.com/nothings/stb
 
-`zig build bench` builds stb_dxt to compare against. With `-Dstb=true`, `container.stb` builds stb_image and stb_image_write into texzel. Available under the MIT License or as public domain, the MIT text is below.
+`zig build bench` builds stb_dxt to compare against. Available under the MIT License or as public domain, the MIT text is below.
 
 ```
 Copyright (c) 2017 Sean Barrett

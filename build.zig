@@ -4,24 +4,11 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    // stb_image and stb_image_write, for `container.stb`. Off by default, so texzel needs nothing else.
-    const stb = b.option(bool, "stb", "Decode PNG, JPEG, BMP, TGA and GIF and encode PNG with stb (C)") orelse false;
-
     const texzel_mod = b.addModule("texzel", .{
         .root_source_file = b.path("src/texzel.zig"),
         .target = target,
         .optimize = optimize,
     });
-    const options = b.addOptions();
-    options.addOption(bool, "stb", stb);
-    texzel_mod.addOptions("build_options", options);
-    if (stb) {
-        if (b.lazyDependency("stb", .{})) |dep| {
-            texzel_mod.link_libc = true;
-            texzel_mod.addIncludePath(dep.path(""));
-            texzel_mod.addCSourceFile(.{ .file = b.path("src/container/stb.c"), .flags = &.{"-std=c99"} });
-        }
-    }
 
     const lib = b.addLibrary(.{
         .linkage = .static,

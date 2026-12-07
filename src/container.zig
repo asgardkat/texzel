@@ -6,20 +6,26 @@ const pixel_formats = @import("pixel_formats.zig");
 
 pub const dds = @import("container/dds.zig");
 pub const exr = @import("container/exr.zig");
-/// Only with `-Dstb=true`, see `stb.enabled`.
-pub const stb = @import("container/stb.zig");
+pub const png = @import("container/png.zig");
+pub const bmp = @import("container/bmp.zig");
+pub const tga = @import("container/tga.zig");
 
 /// What `write` can make.
 pub const FileFormat = enum {
-    /// Needs `-Dstb=true`
+    /// 8 bit gray, RGB or RGBA
     png,
+    /// 24 bit, or 32 with alpha
+    bmp,
+    /// 24 bit, or 32 with alpha
+    tga,
     /// Half or full floats, so HDR survives
     exr,
 
     /// What `write` takes for each format.
     pub fn WriteOptions(comptime format: FileFormat) type {
         return switch (format) {
-            .png => struct {},
+            .png, .bmp => struct {},
+            .tga => tga.WriteOptions,
             .exr => exr.WriteOptions,
         };
     }
@@ -31,7 +37,7 @@ pub const Error = error{
     InvalidImage,
     /// Wider or taller than `ReadOptions.max_side`
     TooBig,
-    /// A format it can't read in this build, like PNG without `-Dstb=true`, or tiled EXR
+    /// A format it can't read, like JPEG, or a part of one, like tiled EXR
     UnsupportedFormat,
 };
 
@@ -40,11 +46,17 @@ pub const ReadOptions = struct {
     max_side: u32 = 16384,
 };
 
-/// EXR, or with `-Dstb=true` PNG, JPEG, BMP, TGA or GIF, as `PixelFormat`. Call `deinit` on it.
+/// EXR, PNG, BMP or TGA, as `PixelFormat`. Call `deinit` on it.
 pub fn read(allocator: std.mem.Allocator, comptime PixelFormat: type, bytes: []const u8, options: ReadOptions) Error!*RawImageData(PixelFormat) {
     if (std.mem.startsWith(u8, bytes, &exr.magic)) return exr.decode(allocator, PixelFormat, bytes, .{ .max_side = options.max_side });
-    if (!stb.enabled) return error.UnsupportedFormat;
-    const rgba = try stb.decode(allocator, bytes, .{ .max_side = options.max_side });
+    if (std.mem.startsWith(u8, bytes, &png.magic)) return png.decode(allocator, PixelFormat, bytes, .{ .max_side = options.max_side });
+    const rgba = if (bmp.looksLike(bytes))
+        try bmp.decode(allocator, bytes, .{ .max_side = options.max_side })
+        // TGA has no magic, so it's last: JPEG and GIF never look like it
+    else if (tga.looksLike(bytes))
+        try tga.decode(allocator, bytes, .{ .max_side = options.max_side })
+    else
+        return error.UnsupportedFormat;
     if (PixelFormat == pixel_formats.RGBA8U) return rgba;
     defer rgba.deinit();
     return convert(allocator, PixelFormat, rgba);
@@ -58,16 +70,18 @@ pub fn write(
     image: *const RawImageData(PixelFormat),
     options: format.WriteOptions(),
 ) Error![]u8 {
-    switch (format) {
-        .png => {
-            if (!stb.enabled) @compileError("writing PNG needs texzel built with -Dstb=true");
-            if (PixelFormat == pixel_formats.RGBA8U) return stb.encodePng(allocator, image);
-            const rgba = try convert(allocator, pixel_formats.RGBA8U, image);
-            defer rgba.deinit();
-            return stb.encodePng(allocator, rgba);
-        },
-        .exr => return exr.encode(allocator, PixelFormat, image, options),
+    if (format == .exr) return exr.encode(allocator, PixelFormat, image, options);
+    if (PixelFormat != pixel_formats.RGBA8U) {
+        const rgba = try convert(allocator, pixel_formats.RGBA8U, image);
+        defer rgba.deinit();
+        return write(allocator, format, pixel_formats.RGBA8U, rgba, options);
     }
+    return switch (format) {
+        .png => png.encode(allocator, image),
+        .bmp => bmp.encode(allocator, image),
+        .tga => tga.encode(allocator, image, options),
+        .exr => unreachable,
+    };
 }
 
 fn convert(allocator: std.mem.Allocator, comptime To: type, image: anytype) Error!*RawImageData(To) {
@@ -86,14 +100,48 @@ test "read and write" {
     defer from_exr.deinit();
     try testing.expectEqualSlices(pixel_formats.RGB16F, &halves, from_exr.data);
 
-    if (!stb.enabled) {
-        try testing.expectError(error.UnsupportedFormat, read(gpa, pixel_formats.RGBA8U, "\x89PNG", .{}));
-        return;
+    inline for (.{ .png, .bmp, .tga }) |format| {
+        const other = try write(gpa, format, pixel_formats.RGB16F, &image, .{});
+        defer gpa.free(other);
+        const back = try read(gpa, pixel_formats.RGB16F, other, .{});
+        defer back.deinit();
+        try testing.expectEqualSlices(pixel_formats.RGB16F, &halves, back.data);
+        try testing.expectError(error.TooBig, read(gpa, pixel_formats.RGBA8U, other, .{ .max_side = 1 }));
     }
-    const png = try write(gpa, .png, pixel_formats.RGB16F, &image, .{});
-    defer gpa.free(png);
-    const back = try read(gpa, pixel_formats.RGB16F, png, .{});
-    defer back.deinit();
-    try testing.expectEqualSlices(pixel_formats.RGB16F, &halves, back.data);
-    try testing.expectError(error.TooBig, read(gpa, pixel_formats.RGBA8U, png, .{ .max_side = 1 }));
+    try testing.expectError(error.UnsupportedFormat, read(gpa, pixel_formats.RGBA8U, "ÿØÿà", .{}));
+}
+
+test "files from another writer match its own decode" {
+    const resources = @import("testing.zig");
+    // Made with Pillow from `ziggy.rgba` shrunk to 37 by 29; CRC32s of Pillow's RGBA decode of each
+    const files = [_]struct { []const u8, u32 }{
+        .{ "ziggy_rgba.png", 0x32c629b0 },
+        .{ "ziggy_rgb.png", 0xabb32cd3 },
+        .{ "ziggy_gray.png", 0x4a22e8dd },
+        .{ "ziggy_gray_alpha.png", 0xd357edbe },
+        .{ "ziggy_palette.png", 0x3f76ee82 },
+        .{ "ziggy_palette4.png", 0xc59aaa99 },
+        .{ "ziggy_1bit.png", 0xeae73bb4 },
+        .{ "ziggy_rgb.bmp", 0xabb32cd3 },
+        // 32 bit with no masks: Pillow drops the alpha, but it's set, so it's kept as most readers do
+        .{ "ziggy_rgba.bmp", 0x32c629b0 },
+        .{ "ziggy_palette.bmp", 0xc59aaa99 },
+        .{ "ziggy_1bit.bmp", 0xeae73bb4 },
+        .{ "ziggy_rgb.tga", 0xabb32cd3 },
+        .{ "ziggy_rgba_rle.tga", 0x32c629b0 },
+        .{ "ziggy_gray_rle.tga", 0x4a22e8dd },
+        .{ "ziggy_palette.tga", 0xc59aaa99 },
+        .{ "ziggy_rgba_top.tga", 0x32c629b0 },
+    };
+    for (files) |file| {
+        var path: [64]u8 = undefined;
+        const bytes = try resources.readResource(try std.fmt.bufPrint(&path, "files/{s}", .{file[0]}));
+        defer std.testing.allocator.free(bytes);
+        const image = try read(std.testing.allocator, pixel_formats.RGBA8U, bytes, .{});
+        defer image.deinit();
+        std.testing.expectEqual(file[1], std.hash.Crc32.hash(image.asBuffer())) catch |err| {
+            std.debug.print("{s}\n", .{file[0]});
+            return err;
+        };
+    }
 }

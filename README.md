@@ -26,8 +26,10 @@ Early days: the API may change. Please open an issue if a texture decodes wrong.
 ## Files
 
 - `readFile` and `writeFile` handle single image files, converting pixels as needed.
-- EXR, in Zig: scanline files, uncompressed, RLE, ZIPS or ZIP, half or float. Not PIZ, PXR24, B44, DWA, tiled, deep or multipart.
-- PNG, JPEG, BMP, TGA and GIF through [stb_image](https://github.com/nothings/stb), only with `-Dstb=true` as it's C. Writes PNG.
+- PNG: every color type and bit depth, interlaced or not, with transparency. Writes 8 bit gray, RGB or RGBA.
+- BMP: 1 to 32 bit, palettes, RLE4 and RLE8, bitfield masks. Writes 24 bit, or 32 with alpha.
+- TGA: true color, gray and color mapped, raw or RLE. Writes 24 bit, or 32 with alpha, RLE by default.
+- EXR: scanline files, uncompressed, RLE, ZIPS or ZIP, half or float. Not PIZ, PXR24, B44, DWA, tiled, deep or multipart.
 - `container.dds` reads and writes DDS: DX10 and legacy headers, arrays, cubemaps, 3D textures and mips. `Format.codec` gives each format's codec.
 
 ## Mips
@@ -41,7 +43,7 @@ zig fetch --save git+https://github.com/asgardkat/texzel
 ```
 
 ```zig
-// build.zig, with .stb = true for PNG and friends
+// build.zig
 const texzel = b.dependency("texzel", .{ .target = target, .optimize = optimize });
 exe_mod.addImport("texzel", texzel.module("texzel"));
 ```

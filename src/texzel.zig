@@ -53,10 +53,10 @@ pub fn decode(
 /// What `writeFile` can make.
 pub const FileFormat = container.FileFormat;
 
-/// An EXR, or with `-Dstb=true` PNG, JPEG, BMP, TGA or GIF, as `PixelFormat`. Call `deinit` on it.
+/// An EXR, PNG, BMP or TGA, as `PixelFormat`. Call `deinit` on it.
 pub const readFile = container.read;
 
-/// `image` as a `format` file. PNG needs `-Dstb=true`. Free it with `allocator`.
+/// `image` as a `format` file. Free it with `allocator`.
 pub const writeFile = container.write;
 
 test {
