@@ -37,13 +37,13 @@ Early days: the API may change. Please open an issue if a texture decodes wrong.
 
 A `core.Texture` is a `core.Shape` (format, size, mips, layers, cube faces, depth, alpha mode) and its bytes. DDS and KTX2 both read and write one, so either converts to the other.
 
-`core.Format` lists every format texzel can size, with its layout, codec, and Vulkan and DXGI numbers. `decodeSurface` and `encodeSurface` convert one surface of any of them to pixels and back.
+`core.Format` lists every format texzel can size, with its layout, codec, and Vulkan and DXGI numbers. `decodeSurface` and `encodeSurface` convert one surface of any of them to pixels and back, and `convertTexture` a whole texture to another format. `Images.premultiply` and `unpremultiply` change alpha mode.
 
 ## Mips
 
-`regenerateMips` remakes a texture's lower levels in its own format. Each cube face and layer gets its own chain, and volumes shrink in depth too. `decodeTexture` and `encodeTexture` convert every surface to `Images` and back, and `generateMips` works on those.
+`regenerateMips` remakes a texture's lower levels in its own format. Each cube face and layer gets its own chain, with the edges faces share averaged so they don't seam, and volumes shrink in depth too. `decodeTexture` and `encodeTexture` convert every surface to `Images` and back, and `generateMips` works on those.
 
-`core.mips.generate` makes the levels below one image or volume in any pixel format. It averages in float, in linear light for sRGB, weights colour by alpha, and bleeds colour into clear texels so filtering doesn't darken edges. `core.mips.bleed` does the last part on its own.
+`core.mips.generate` makes the levels below one image or volume in any pixel format. It averages in float, in linear light for sRGB, weights colour by alpha, and bleeds colour into clear texels so filtering doesn't darken edges. `core.mips.bleed` does the last part on its own. `.alpha_cutoff` keeps cutout textures like foliage from thinning out, and `.normals` renormalizes normal maps, rebuilding Z for two-channel ones like BC5.
 
 ## Usage
 

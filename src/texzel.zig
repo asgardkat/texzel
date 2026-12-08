@@ -66,6 +66,7 @@ pub const EncodeSurfaceError = surface.EncodeError;
 pub const Images = images.Images;
 pub const decodeTexture = images.decodeTexture;
 pub const encodeTexture = images.encodeTexture;
+pub const convertTexture = images.convertTexture;
 /// Mips for every face, layer and volume of `Images`, or of a `core.Texture` in its own format.
 pub const generateMips = images.generateMips;
 pub const regenerateMips = images.regenerateMips;

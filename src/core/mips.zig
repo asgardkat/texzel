@@ -17,6 +17,20 @@ pub const Options = struct {
     bleed: bool = true,
     /// Levels made below the image, 0 for all of them.
     max_levels: u32 = 0,
+    /// Alpha is a cutout at this value. Each level keeps the image's share of texels at or above it.
+    alpha_cutoff: ?f32 = null,
+    /// Texels are normals, renormalized after averaging and never alpha weighted.
+    normals: Normals = .none,
+    /// Values run -1 to 1, as in snorm formats, not 0 to 1.
+    snorm: bool = false,
+};
+
+pub const Normals = enum {
+    none,
+    /// RGB holds XYZ
+    xyz,
+    /// RG holds XY. Z is rebuilt for averaging and written to blue.
+    xy,
 };
 
 /// Levels from `dimensions` down to 1 x 1 x 1, the image itself among them.
@@ -63,6 +77,7 @@ pub fn generateInto(allocator: Allocator, comptime PixelFormat: type, image: *co
     // Linear, alpha weighted, in float, as each level's made from the last
     var above = try image.convertTo(allocator, RGBA32F);
     defer above.deinit();
+    const covered = if (options.alpha_cutoff) |cutoff| coverage(above.data, cutoff, 1) else 0;
     for (above.data) |*t| t.* = toWorking(t.*, options);
 
     for (levels, 1..) |*level, i| {
@@ -74,6 +89,7 @@ pub fn generateInto(allocator: Allocator, comptime PixelFormat: type, image: *co
         const out = try RawImageData(RGBA32F).init(allocator, below.dimensions);
         defer out.deinit();
         for (out.data, below.data) |*o, t| o.* = fromWorking(t, options);
+        if (options.alpha_cutoff) |cutoff| keepCoverage(out.data, cutoff, covered);
         if (options.bleed) try bleedFloat(allocator, out);
         level.* = try out.convertTo(allocator, PixelFormat);
         made += 1;
@@ -96,6 +112,15 @@ pub fn bleed(allocator: Allocator, comptime PixelFormat: type, image: *RawImageD
 
 fn toWorking(t: RGBA32F, options: Options) RGBA32F {
     var c = t;
+    if (options.normals != .none) {
+        if (!options.snorm) {
+            c.r = c.r * 2 - 1;
+            c.g = c.g * 2 - 1;
+            c.b = c.b * 2 - 1;
+        }
+        if (options.normals == .xy) c.b = @sqrt(@max(0, 1 - c.r * c.r - c.g * c.g));
+        return c;
+    }
     if (options.srgb) {
         c.r = conversion.srgbToLinear(c.r);
         c.g = conversion.srgbToLinear(c.g);
@@ -111,6 +136,16 @@ fn toWorking(t: RGBA32F, options: Options) RGBA32F {
 
 fn fromWorking(t: RGBA32F, options: Options) RGBA32F {
     var c = t;
+    if (options.normals != .none) {
+        const length = @sqrt(c.r * c.r + c.g * c.g + c.b * c.b);
+        const k: f32 = if (length > 0) 1 / length else 0;
+        const half: f32 = if (options.snorm) 1 else 0.5;
+        const base: f32 = if (options.snorm) 0 else 0.5;
+        c.r = c.r * k * half + base;
+        c.g = c.g * k * half + base;
+        c.b = c.b * k * half + base;
+        return c;
+    }
     if (options.alpha_weighted) {
         const k: f32 = if (c.a > 0) 1 / c.a else 0;
         c.r *= k;
@@ -123,6 +158,26 @@ fn fromWorking(t: RGBA32F, options: Options) RGBA32F {
         c.b = conversion.linearToSrgb(c.b);
     }
     return c;
+}
+
+/// The share of texels whose alpha, times `scale`, is at or above `cutoff`.
+fn coverage(data: []const RGBA32F, cutoff: f32, scale: f32) f32 {
+    var n: usize = 0;
+    for (data) |t| {
+        if (t.a * scale >= cutoff) n += 1;
+    }
+    return @as(f32, @floatFromInt(n)) / @as(f32, @floatFromInt(data.len));
+}
+
+/// Scales alpha so `coverage` is as near `target` as it gets without going under.
+fn keepCoverage(data: []RGBA32F, cutoff: f32, target: f32) void {
+    var lo: f32 = 0;
+    var hi: f32 = 256;
+    for (0..24) |_| {
+        const mid = (lo + hi) / 2;
+        if (coverage(data, cutoff, mid) < target) lo = mid else hi = mid;
+    }
+    for (data) |*t| t.a = @min(1, t.a * hi);
 }
 
 /// Source texels one output texel covers along an axis, and how much of each.
@@ -270,4 +325,40 @@ test "volumes halve in depth too, averaging slices" {
     try testing.expectEqual(2, chain.levels[0].dimensions.depth);
     for (chain.levels[0].data) |t| try testing.expectApproxEqAbs(0.5, t.r, 1e-6);
     try testing.expectApproxEqAbs(0.5, chain.levels[1].data[0].r, 1e-6);
+}
+
+test "cutout alpha keeps its coverage down the chain" {
+    // A 4 x 4 checker of alpha 1 and 0: half covered at a cutoff of 0.6, none once averaged
+    const image = try RawImageData(RGBA32F).init(testing.allocator, .{ .width = 4, .height = 4 });
+    defer image.deinit();
+    for (image.data, 0..) |*t, i| t.* = .{ .r = 1, .a = if ((i + i / 4) % 2 == 0) 1 else 0 };
+    const plain = try generate(testing.allocator, RGBA32F, image, .{});
+    defer plain.deinit();
+    try testing.expectEqual(0, coverage(plain.levels[0].data, 0.6, 1));
+
+    const kept = try generate(testing.allocator, RGBA32F, image, .{ .alpha_cutoff = 0.6 });
+    defer kept.deinit();
+    for (kept.levels) |l| try testing.expect(coverage(l.data, 0.6, 1) >= 0.5);
+}
+
+test "normals come out unit length, from XYZ or rebuilt from XY" {
+    // Two normals 90 degrees apart average to one halfway, not a shorter vector
+    const image = try RawImageData(RGBA32F).init(testing.allocator, .{ .width = 2, .height = 1 });
+    defer image.deinit();
+    image.data[0] = .{ .r = 1, .g = 0.5, .b = 0.5, .a = 1 };
+    image.data[1] = .{ .r = 0.5, .g = 0.5, .b = 1, .a = 1 };
+    const chain = try generate(testing.allocator, RGBA32F, image, .{ .normals = .xyz });
+    defer chain.deinit();
+    const n = chain.levels[0].data[0];
+    try testing.expectApproxEqAbs(0.5 + 0.5 * std.math.sqrt1_2, n.r, 1e-5);
+    try testing.expectApproxEqAbs(0.5 + 0.5 * std.math.sqrt1_2, n.b, 1e-5);
+
+    // Signed XY, as from BC5: Z comes back in blue
+    image.data[0] = .{ .r = 1, .g = 0, .a = 1 };
+    image.data[1] = .{ .r = 0, .g = 0, .a = 1 };
+    const xy = try generate(testing.allocator, RGBA32F, image, .{ .normals = .xy, .snorm = true });
+    defer xy.deinit();
+    const v = xy.levels[0].data[0];
+    try testing.expectApproxEqAbs(std.math.sqrt1_2, v.r, 1e-5);
+    try testing.expectApproxEqAbs(std.math.sqrt1_2, v.b, 1e-5);
 }
