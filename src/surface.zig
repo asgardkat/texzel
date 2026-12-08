@@ -11,8 +11,8 @@ const block_helpers = @import("block/helpers.zig");
 const conversion = @import("core/conversion.zig");
 const pf = @import("pixel_formats.zig");
 
-pub const DecodeError = error{
-    OutOfMemory,
+/// Why decoding a surface can fail, whether it allocates or not.
+const DecodeFailure = error{
     /// Integer, depth and video formats, which only size
     UnsupportedFormat,
     /// Shorter than the surface needs
@@ -23,10 +23,17 @@ pub const DecodeError = error{
     Canceled,
 };
 
+pub const DecodeError = error{OutOfMemory} || DecodeFailure;
+
+pub const DecodeIntoError = error{
+    /// Fewer pixels than `dimensions.size()`
+    DestinationTooSmall,
+} || DecodeFailure;
+
 pub const DecodeOptions = struct {
     /// Bytes between rows of texels or blocks, slice after slice. Null if rows are back to back.
     pitch: ?usize = null,
-    /// Spreads block decoding over this `Io`'s threads. The output is the same.
+    /// Spreads block decoding over this `Io`'s threads, unless rows are pitched. The output is the same.
     io: ?std.Io = null,
 };
 
@@ -39,76 +46,102 @@ pub fn decodeSurface(
     bytes: []const u8,
     options: DecodeOptions,
 ) DecodeError!*RawImageData(Target) {
+    const image = try RawImageData(Target).init(allocator, dimensions);
+    errdefer image.deinit();
+    decodeSurfaceInto(Target, format, dimensions, bytes, image.data, options) catch |err| return switch (err) {
+        error.DestinationTooSmall => unreachable,
+        else => |e| e,
+    };
+    return image;
+}
+
+/// `decodeSurface` into `pixels`, at least `dimensions.size()` of them, allocating nothing.
+pub fn decodeSurfaceInto(
+    comptime Target: type,
+    format: Format,
+    dimensions: Dimensions,
+    bytes: []const u8,
+    pixels: []Target,
+    options: DecodeOptions,
+) DecodeIntoError!void {
     const p = format.pitch(dimensions);
     const pitch = options.pitch orelse p.row;
     // Every slice's rows, one after another
     const rows = p.rows * @max(dimensions.depth, 1);
     if (pitch < p.row) return error.InvalidPitch;
     if (bytes.len < pitch * (rows - 1) + p.row) return error.TruncatedData;
-    if (format.codec()) |c| return decodeBlocks(allocator, Target, c, format, dimensions, p.row, rows, pitch, bytes, options.io);
+    if (pixels.len < dimensions.size()) return error.DestinationTooSmall;
+    if (format.codec()) |c| return decodeBlocks(Target, c, format, dimensions, p.rows, pitch, bytes, pixels, options.io);
     switch (format) {
         inline else => |f| if (comptime f.Texel()) |Texel| {
-            const image = try RawImageData(Target).init(allocator, dimensions);
             for (0..rows) |y| {
                 const row = bytes[y * pitch ..];
-                for (image.data[y * dimensions.width ..][0..dimensions.width], 0..) |*out, x| {
+                for (pixels[y * dimensions.width ..][0..dimensions.width], 0..) |*out, x| {
                     const texel = std.mem.bytesToValue(Texel, row[x * @sizeOf(Texel) ..][0..@sizeOf(Texel)]);
                     out.* = conversion.convertTexel(texel, Target);
                 }
             }
-            return image;
         } else return error.UnsupportedFormat,
     }
 }
 
 fn decodeBlocks(
-    allocator: Allocator,
     comptime Target: type,
     c: Codecs,
     format: Format,
     dimensions: Dimensions,
-    row: usize,
-    rows: usize,
+    slice_rows: usize,
     pitch: usize,
     bytes: []const u8,
+    pixels: []Target,
     io: ?std.Io,
-) DecodeError!*RawImageData(Target) {
-    // Block decoding wants rows back to back
-    var packed_rows: []u8 = &.{};
-    defer allocator.free(packed_rows);
-    const blocks = if (pitch == row) bytes else blk: {
-        packed_rows = try allocator.alloc(u8, row * rows);
-        for (0..rows) |y| @memcpy(packed_rows[y * row ..][0..row], bytes[y * pitch ..][0..row]);
-        break :blk packed_rows;
-    };
-    const image = switch (c) {
-        inline else => |codec| blk: {
+) DecodeIntoError!void {
+    switch (c) {
+        inline else => |codec| {
             const Block = codec.blockType();
             var options: Block.DecodeOptions = .{};
             if (@hasField(Block.DecodeOptions, "srgb")) options.srgb = format.isSrgb();
             if (@hasField(Block.DecodeOptions, "is_signed")) options.is_signed = format.info().numeric == .sfloat;
-            break :blk block_helpers.decodeImage(allocator, Block, Target, dimensions, blocks, options, io) catch |err| return switch (err) {
-                error.OutOfMemory => error.OutOfMemory,
-                error.Canceled => error.Canceled,
-                else => error.TruncatedData,
-            };
+            const row = block_helpers.compressedSize(Block, .{ .width = dimensions.width, .height = 1 });
+            const out = pixels[0..dimensions.size()];
+            if (pitch == row) {
+                block_helpers.decodeInto(Block, Target, dimensions, bytes, options, out, io) catch |err| return switch (err) {
+                    error.Canceled => error.Canceled,
+                    else => error.TruncatedData,
+                };
+            } else {
+                // Pitched rows decode a block row at a time, straight from where they are
+                const slice = dimensions.slice();
+                for (0..dimensions.depth) |z| for (0..slice_rows) |r| {
+                    const y = r * Block.texel_height;
+                    const part: Dimensions = .{ .width = dimensions.width, .height = @intCast(@min(Block.texel_height, slice.height - y)) };
+                    const at = z * slice.size() + y * slice.width;
+                    block_helpers.decodeInto(Block, Target, part, bytes[(z * slice_rows + r) * pitch ..][0..row], options, out[at..][0..part.size()], null) catch return error.TruncatedData;
+                };
+            }
         },
-    };
+    }
     // BC1 without alpha: its transparent black is plain black
     if ((format == .bc1_rgb_unorm or format == .bc1_rgb_srgb) and @hasField(Target, "a")) {
         const a = conversion.convertTexel(pf.RGBA32F{ .a = 1 }, Target).a;
-        for (image.data) |*t| t.a = a;
+        for (pixels[0..dimensions.size()]) |*t| t.a = a;
     }
-    return image;
 }
 
-pub const EncodeError = error{
-    OutOfMemory,
+/// Why encoding a surface can fail, whether it allocates or not.
+const EncodeFailure = error{
     /// Integer, depth and video formats, and ASTC, which texzel can't encode yet
     UnsupportedFormat,
     /// Canceled through `EncodeOptions.io`
     Canceled,
 };
+
+pub const EncodeError = error{OutOfMemory} || EncodeFailure;
+
+pub const EncodeIntoError = error{
+    /// Fewer pixels than `dimensions.size()`, or fewer bytes out than `format.imageSize`
+    DestinationTooSmall,
+} || EncodeFailure;
 
 pub const EncodeOptions = struct {
     /// Speed against quality, for BC6 and BC7
@@ -127,21 +160,37 @@ pub fn encodeSurface(
     image: *const RawImageData(Source),
     options: EncodeOptions,
 ) EncodeError![]u8 {
-    if (format.codec()) |c| return encodeBlocks(allocator, c, format, Source, image, options);
+    const out = try allocator.alloc(u8, format.imageSize(image.dimensions));
+    errdefer allocator.free(out);
+    encodeSurfaceInto(format, Source, image.dimensions, image.data, out, options) catch |err| return switch (err) {
+        error.DestinationTooSmall => unreachable,
+        else => |e| e,
+    };
+    return out;
+}
+
+/// `encodeSurface` of `pixels` into `out`, at least `format.imageSize` bytes, allocating nothing.
+pub fn encodeSurfaceInto(
+    format: Format,
+    comptime Source: type,
+    dimensions: Dimensions,
+    pixels: []const Source,
+    out: []u8,
+    options: EncodeOptions,
+) EncodeIntoError!void {
+    if (pixels.len < dimensions.size() or out.len < format.imageSize(dimensions)) return error.DestinationTooSmall;
+    if (format.codec()) |c| return encodeBlocks(c, format, Source, dimensions, pixels, out, options);
     switch (format) {
         inline else => |f| if (comptime f.Texel()) |Texel| {
-            // Bytes, not texels, so it's freed as it's handed back
-            const out = try allocator.alloc(u8, image.data.len * @sizeOf(Texel));
-            for (image.data, 0..) |t, i| {
+            for (pixels[0..dimensions.size()], 0..) |t, i| {
                 const texel = conversion.convertTexel(t, Texel);
                 @memcpy(out[i * @sizeOf(Texel) ..][0..@sizeOf(Texel)], std.mem.asBytes(&texel));
             }
-            return out;
         } else return error.UnsupportedFormat,
     }
 }
 
-fn encodeBlocks(allocator: Allocator, c: Codecs, format: Format, comptime Source: type, image: *const RawImageData(Source), options: EncodeOptions) EncodeError![]u8 {
+fn encodeBlocks(c: Codecs, format: Format, comptime Source: type, dimensions: Dimensions, pixels: []const Source, out: []u8, options: EncodeOptions) EncodeIntoError!void {
     switch (c) {
         inline else => |codec| {
             if (comptime std.mem.startsWith(u8, @tagName(codec), "astc")) return error.UnsupportedFormat;
@@ -164,10 +213,9 @@ fn encodeBlocks(allocator: Allocator, c: Codecs, format: Format, comptime Source
                 },
                 else => .{},
             };
-            return block_helpers.encodeImage(allocator, Block, Source, image, block_options, options.io) catch |err| switch (err) {
-                error.OutOfMemory => error.OutOfMemory,
+            return block_helpers.encodeInto(Block, Source, dimensions, pixels, block_options, out, options.io) catch |err| switch (err) {
                 error.Canceled => error.Canceled,
-                // Sized from the image itself, so the blocks always fit
+                // Both sizes were checked already
                 else => unreachable,
             };
         },
@@ -260,4 +308,35 @@ test "every format decodes, and those that encode come back" {
         defer back.deinit();
         for (gradient.data, back.data) |want, got| try testing.expect(@abs(@as(i16, want.r) - got.r) <= 8);
     }
+}
+
+test "surfaces decode and encode into buffers of your own" {
+    const texzel = @import("texzel.zig");
+    const gpa = testing.allocator;
+    const data = try @import("testing.zig").readResource("ziggy.rgba");
+    defer gpa.free(data);
+    const dims: Dimensions = .{ .width = 512, .height = 512 };
+    const image = try texzel.rawImageFromBuffer(gpa, pf.RGBA8U, dims, data);
+    defer image.deinit();
+
+    // The same bytes as the allocating encode
+    const want = try encodeSurface(gpa, .bc1_rgba_unorm, pf.RGBA8U, image, .{});
+    defer gpa.free(want);
+    var bc1: [512 * 512 / 2]u8 = undefined;
+    try encodeSurfaceInto(.bc1_rgba_unorm, pf.RGBA8U, dims, image.data, &bc1, .{});
+    try testing.expectEqualSlices(u8, want, &bc1);
+    try testing.expectError(error.DestinationTooSmall, encodeSurfaceInto(.bc1_rgba_unorm, pf.RGBA8U, dims, image.data, bc1[1..], .{}));
+
+    // Pitched block rows decode in place, the same as packed ones
+    const back = try decodeSurface(gpa, pf.RGBA8U, .bc1_rgba_unorm, dims, &bc1, .{});
+    defer back.deinit();
+    const row = 128 * 8;
+    const pitched = try gpa.alloc(u8, 128 * (row + 24));
+    defer gpa.free(pitched);
+    for (0..128) |r| @memcpy(pitched[r * (row + 24) ..][0..row], bc1[r * row ..][0..row]);
+    const pixels = try gpa.alloc(pf.RGBA8U, dims.size());
+    defer gpa.free(pixels);
+    try decodeSurfaceInto(pf.RGBA8U, .bc1_rgba_unorm, dims, pitched, pixels, .{ .pitch = row + 24 });
+    try testing.expectEqualSlices(pf.RGBA8U, back.data, pixels);
+    try testing.expectError(error.DestinationTooSmall, decodeSurfaceInto(pf.RGBA8U, .bc1_rgba_unorm, dims, &bc1, pixels[1..], .{}));
 }

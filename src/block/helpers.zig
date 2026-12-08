@@ -140,38 +140,39 @@ pub fn encodeImage(
     const compressed_blocks = try allocator.alloc(BlockType, calculateBlocksInTexture(BlockType, image_data.dimensions).size());
     errdefer allocator.free(compressed_blocks);
 
-    try encodeInto(BlockType, PixelFormat, image_data, options, std.mem.sliceAsBytes(compressed_blocks), io);
+    try encodeInto(BlockType, PixelFormat, image_data.dimensions, image_data.data, options, std.mem.sliceAsBytes(compressed_blocks), io);
     return std.mem.sliceAsBytes(compressed_blocks);
 }
 
-/// Like `encodeImage`, but writes into `compressed`, which must hold at least `compressedSize` bytes.
+/// `encodeImage` of `pixels` into `compressed`, at least `compressedSize` bytes, allocating nothing.
 /// With `io`, rows of blocks are spread over its threads. The output is the same either way.
 pub fn encodeInto(
     comptime BlockType: type,
     comptime PixelFormat: type,
-    image_data: *const RawImageData(PixelFormat),
+    dimensions: Dimensions,
+    pixels: []const PixelFormat,
     options: BlockType.EncodeOptions,
     compressed: []u8,
     io: ?std.Io,
 ) !void {
     comptime std.debug.assert(@alignOf(BlockType) == 1);
 
-    const dimensions = image_data.dimensions;
+    if (pixels.len < dimensions.size()) return error.SourceTooSmall;
     if (compressed.len < compressedSize(BlockType, dimensions)) return error.DestinationTooSmall;
     const slice = dimensions.slice();
     const slice_bytes = compressedSize(BlockType, slice);
     const Task = struct {
-        fn run(d: Dimensions, pixels: []const PixelFormat, o: BlockType.EncodeOptions, out: []u8, first: usize, end: usize) void {
-            encodeRows(BlockType, PixelFormat, d, pixels, o, out, first, end);
+        fn run(d: Dimensions, p: []const PixelFormat, o: BlockType.EncodeOptions, out: []u8, first: usize, end: usize) void {
+            encodeRows(BlockType, PixelFormat, d, p, o, out, first, end);
         }
     };
     var group: std.Io.Group = .init;
     for (0..dimensions.depth) |z| {
-        const pixels = image_data.data[z * slice.size() ..][0..slice.size()];
+        const part = pixels[z * slice.size() ..][0..slice.size()];
         const out = compressed[z * slice_bytes ..][0..slice_bytes];
         var tasks = taskRows(BlockType, slice);
         while (tasks.next()) |rows| {
-            if (io) |i| group.async(i, Task.run, .{ slice, pixels, options, out, rows[0], rows[1] }) else Task.run(slice, pixels, options, out, rows[0], rows[1]);
+            if (io) |i| group.async(i, Task.run, .{ slice, part, options, out, rows[0], rows[1] }) else Task.run(slice, part, options, out, rows[0], rows[1]);
         }
     }
     if (io) |i| try group.await(i);

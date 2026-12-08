@@ -247,7 +247,7 @@ const Bench = struct {
             const Ctx = struct { image: *const texzel.core.RawImageData(PixelFormat), options: Options, compressed: []u8, io: ?std.Io };
             const ms = try b.time(Ctx{ .image = image, .options = options, .compressed = compressed, .io = b.threaded }, struct {
                 fn run(ctx: Ctx) !void {
-                    try texzel.block.helpers.encodeInto(codec.blockType(), PixelFormat, ctx.image, ctx.options, ctx.compressed, ctx.io);
+                    try texzel.block.helpers.encodeInto(codec.blockType(), PixelFormat, ctx.image.dimensions, ctx.image.data, ctx.options, ctx.compressed, ctx.io);
                 }
             }.run);
             if (texzel_ms == 0) texzel_ms = ms;
@@ -405,7 +405,7 @@ const Bench = struct {
             const Ctx = struct { image: *const texzel.core.RawImageData(PixelFormat), options: Options, compressed: []u8, io: ?std.Io };
             const run = struct {
                 fn run(ctx: Ctx) !void {
-                    try texzel.block.helpers.encodeInto(Block, PixelFormat, ctx.image, ctx.options, ctx.compressed, ctx.io);
+                    try texzel.block.helpers.encodeInto(Block, PixelFormat, ctx.image.dimensions, ctx.image.data, ctx.options, ctx.compressed, ctx.io);
                 }
             }.run;
             const one = try b.time(Ctx{ .image = image, .options = options, .compressed = compressed, .io = null }, run);

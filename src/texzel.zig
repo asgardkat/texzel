@@ -99,15 +99,56 @@ pub fn decodeParallel(
     return block.helpers.decodeImage(allocator, codec.blockType(), PixelFormat, dimensions, compressed_data, options, io);
 }
 
+/// Bytes `codec` takes for an image of `dimensions`.
+pub fn compressedSize(codec: Codecs, dimensions: core.Dimensions) usize {
+    return switch (codec) {
+        inline else => |c| block.helpers.compressedSize(c.blockType(), dimensions),
+    };
+}
+
+/// `encode` of `pixels` into `compressed`, at least `compressedSize` bytes, allocating nothing.
+/// `io` spreads blocks over its threads.
+pub fn encodeInto(
+    comptime codec: Codecs,
+    comptime PixelFormat: type,
+    dimensions: core.Dimensions,
+    pixels: []const PixelFormat,
+    compressed: []u8,
+    options: codec.blockType().EncodeOptions,
+    io: ?std.Io,
+) !void {
+    return block.helpers.encodeInto(codec.blockType(), PixelFormat, dimensions, pixels, options, compressed, io);
+}
+
+/// `decode` into `pixels`, at least `dimensions.size()` of them, allocating nothing.
+/// `io` spreads blocks over its threads.
+pub fn decodeInto(
+    comptime codec: Codecs,
+    comptime PixelFormat: type,
+    dimensions: core.Dimensions,
+    compressed: []const u8,
+    pixels: []PixelFormat,
+    options: codec.blockType().DecodeOptions,
+    io: ?std.Io,
+) !void {
+    return block.helpers.decodeInto(codec.blockType(), PixelFormat, dimensions, compressed, options, pixels, io);
+}
+
 /// One surface of a `core.Format` known at runtime, as `Target`. Call `deinit` on it.
 pub const decodeSurface = surface.decodeSurface;
 pub const DecodeSurfaceOptions = surface.DecodeOptions;
 pub const DecodeSurfaceError = surface.DecodeError;
+/// `decodeSurface` into pixels of your own, allocating nothing.
+pub const decodeSurfaceInto = surface.decodeSurfaceInto;
+pub const DecodeSurfaceIntoError = surface.DecodeIntoError;
 
 /// An image as one surface of a `core.Format` known at runtime. Free it with `allocator`.
 pub const encodeSurface = surface.encodeSurface;
 pub const EncodeSurfaceOptions = surface.EncodeOptions;
 pub const EncodeSurfaceError = surface.EncodeError;
+/// `encodeSurface` into bytes of your own, `Format.imageSize` of them, allocating nothing.
+pub const encodeSurfaceInto = surface.encodeSurfaceInto;
+pub const EncodeSurfaceIntoError = surface.EncodeIntoError;
 
 /// Every surface of a texture as pixels, for cubes, arrays and volumes.
 pub const Images = images.Images;

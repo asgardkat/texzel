@@ -76,6 +76,8 @@ const exr = try texzel.writeFile(allocator, .exr, texzel.pixel_formats.RGBA16F, 
 defer allocator.free(exr);
 ```
 
+`encodeInto`, `decodeInto`, `encodeSurfaceInto` and `decodeSurfaceInto` work in buffers of your own and allocate nothing. `compressedSize` and `Format.imageSize` give the bytes to provide.
+
 Texzel tracks Zig master, see `minimum_zig_version` in [build.zig.zon](build.zig.zon).
 
 ## Benchmarks
