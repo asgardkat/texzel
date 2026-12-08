@@ -12,7 +12,7 @@
 
 Times are per image, single threaded, into a reused output. Encoders are scored by decoding with bcdec or etcdec, not texzel.
 
-Arguments filter rows, `--min-ms` sets each measurement's length (default 300), and `--markdown` prints the tables below:
+Arguments filter rows, `--min-ms` sets each measurement's length (default 300), `--threaded` gives texzel's encoders every core, and `--markdown` prints the tables below:
 ```
 zig build bench -Doptimize=ReleaseFast -- etc2 "decode bc7" --min-ms=100
 ```

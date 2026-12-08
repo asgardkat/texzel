@@ -46,6 +46,10 @@ A `core.Texture` is a `core.Shape` (format, size, mips, layers, cube faces, dept
 
 `core.mips.generate` makes the levels below one image or volume in any pixel format. It averages in float, in linear light for sRGB, weights colour by alpha, and bleeds colour into clear texels so filtering doesn't darken edges. `core.mips.bleed` does the last part on its own. `.alpha_cutoff` keeps cutout textures like foliage from thinning out, and `.normals` renormalizes normal maps, rebuilding Z for two-channel ones like BC5.
 
+## Threads
+
+Encoding is single threaded unless given an `Io`: `encodeParallel` and `EncodeOptions.io` spread rows of blocks over its threads, with the same output. On a 16-core Ryzen 9 9950X3D, BC6, BC7 and ETC encode 10 to 19 times faster.
+
 ## Usage
 
 ```

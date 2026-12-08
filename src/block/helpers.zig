@@ -98,6 +98,7 @@ pub fn encodeImage(
     comptime PixelFormat: type,
     image_data: *const RawImageData(PixelFormat),
     options: BlockType.EncodeOptions,
+    io: ?std.Io,
 ) ![]u8 {
     // The result is handed back as bytes, so the block type can't need extra alignment.
     comptime std.debug.assert(@alignOf(BlockType) == 1);
@@ -105,17 +106,19 @@ pub fn encodeImage(
     const compressed_blocks = try allocator.alloc(BlockType, calculateBlocksInTexture(BlockType, image_data.dimensions).size());
     errdefer allocator.free(compressed_blocks);
 
-    try encodeInto(BlockType, PixelFormat, image_data, options, std.mem.sliceAsBytes(compressed_blocks));
+    try encodeInto(BlockType, PixelFormat, image_data, options, std.mem.sliceAsBytes(compressed_blocks), io);
     return std.mem.sliceAsBytes(compressed_blocks);
 }
 
 /// Like `encodeImage`, but writes into `compressed`, which must hold at least `compressedSize` bytes.
+/// With `io`, rows of blocks are spread over its threads. The output is the same either way.
 pub fn encodeInto(
     comptime BlockType: type,
     comptime PixelFormat: type,
     image_data: *const RawImageData(PixelFormat),
     options: BlockType.EncodeOptions,
     compressed: []u8,
+    io: ?std.Io,
 ) !void {
     comptime std.debug.assert(@alignOf(BlockType) == 1);
 
@@ -123,18 +126,43 @@ pub fn encodeInto(
     if (compressed.len < compressedSize(BlockType, dimensions)) return error.DestinationTooSmall;
     const slice = dimensions.slice();
     const slice_bytes = compressedSize(BlockType, slice);
+    const blocks = calculateBlocksInTexture(BlockType, slice);
+    // About 64 tasks to share out, each big enough that handing it over costs little
+    const rows_per_task = @max(1, std.math.divCeil(usize, blocks.height, 64) catch unreachable, 256 / blocks.width);
+    var group: std.Io.Group = .init;
     for (0..dimensions.depth) |z| {
-        encodeSlice(BlockType, PixelFormat, slice, image_data.data[z * slice.size() ..][0..slice.size()], options, compressed[z * slice_bytes ..][0..slice_bytes]);
+        const pixels = image_data.data[z * slice.size() ..][0..slice.size()];
+        const out = compressed[z * slice_bytes ..][0..slice_bytes];
+        var row: usize = 0;
+        while (row < blocks.height) : (row += rows_per_task) {
+            const rows = .{ row, @min(blocks.height, row + rows_per_task) };
+            if (io) |i| {
+                group.async(i, Rows(BlockType, PixelFormat).run, .{ slice, pixels, options, out, rows[0], rows[1] });
+            } else encodeRows(BlockType, PixelFormat, slice, pixels, options, out, rows[0], rows[1]);
+        }
     }
+    if (io) |i| try group.await(i);
 }
 
-fn encodeSlice(
+/// `encodeRows` with the types fixed, as tasks can't take comptime arguments.
+fn Rows(comptime BlockType: type, comptime PixelFormat: type) type {
+    return struct {
+        fn run(dimensions: Dimensions, pixels: []const PixelFormat, options: BlockType.EncodeOptions, compressed: []u8, first: usize, end: usize) void {
+            encodeRows(BlockType, PixelFormat, dimensions, pixels, options, compressed, first, end);
+        }
+    };
+}
+
+/// Block rows `first` up to `end` of one slice.
+fn encodeRows(
     comptime BlockType: type,
     comptime PixelFormat: type,
     dimensions: Dimensions,
     pixels: []const PixelFormat,
     options: BlockType.EncodeOptions,
     compressed: []u8,
+    first: usize,
+    end: usize,
 ) void {
     const blocks = calculateBlocksInTexture(BlockType, dimensions);
     const compressed_blocks = std.mem.bytesAsSlice(BlockType, compressed);
@@ -142,7 +170,7 @@ fn encodeSlice(
     // Pixels past the edge reuse the last valid texel so padding doesn't skew the endpoints much.
     var last_valid: BlockType.TexelFormat = .{};
 
-    for (0..blocks.height) |by| {
+    for (first..end) |by| {
         for (0..blocks.width) |bx| {
             var texels: [BlockType.texel_count]BlockType.TexelFormat = undefined;
 

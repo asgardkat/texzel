@@ -59,7 +59,19 @@ pub fn encode(
     image_data: *const core.RawImageData(PixelFormat),
     options: codec.blockType().EncodeOptions,
 ) ![]u8 {
-    return block.helpers.encodeImage(allocator, codec.blockType(), PixelFormat, image_data, options);
+    return block.helpers.encodeImage(allocator, codec.blockType(), PixelFormat, image_data, options, null);
+}
+
+/// `encode`, with rows of blocks spread over `io`'s threads. The output is the same.
+pub fn encodeParallel(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    comptime codec: Codecs,
+    comptime PixelFormat: type,
+    image_data: *const core.RawImageData(PixelFormat),
+    options: codec.blockType().EncodeOptions,
+) ![]u8 {
+    return block.helpers.encodeImage(allocator, codec.blockType(), PixelFormat, image_data, options, io);
 }
 
 /// `compressed_data` decoded to `PixelFormat`, or `error.SourceTooSmall`. Call `deinit` on it.

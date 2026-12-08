@@ -393,3 +393,17 @@ test "bc7 encode" {
     try testing.expectEncodeHash(.bc7, RGBA8U, "alpha_gradient.rgba", .{ .width = 960, .height = 480 }, .alpha_slow, 0xB33105EA);
     try testing.expectEncodeHash(.bc7, RGBA8U, "night.rgba", .{ .width = 1024, .height = 512 }, .opaque_slow, 0xFBB4BBF4);
 }
+
+test "bc7 encodes the same on threads" {
+    const gpa = std.testing.allocator;
+    const texzel = @import("../texzel.zig");
+    const data = try testing.readResource("ziggy.rgba");
+    defer gpa.free(data);
+    const image = try texzel.rawImageFromBuffer(gpa, RGBA8U, .{ .width = 512, .height = 512 }, data);
+    defer image.deinit();
+    const one = try texzel.encode(gpa, .bc7, RGBA8U, image, .alpha_fast);
+    defer gpa.free(one);
+    const many = try texzel.encodeParallel(gpa, std.testing.io, .bc7, RGBA8U, image, .alpha_fast);
+    defer gpa.free(many);
+    try std.testing.expectEqualSlices(u8, one, many);
+}

@@ -20,10 +20,13 @@ pub fn main(init: std.process.Init) !void {
     var filters: std.ArrayList([]const u8) = .empty;
     var min_ms: u64 = 300;
     var markdown = false;
+    var threaded = false;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     for (args[1..]) |arg| {
         if (std.mem.eql(u8, arg, "--markdown")) {
             markdown = true;
+        } else if (std.mem.eql(u8, arg, "--threaded")) {
+            threaded = true;
         } else if (std.mem.startsWith(u8, arg, "--min-ms=")) {
             min_ms = try std.fmt.parseInt(u64, arg["--min-ms=".len..], 10);
         } else {
@@ -38,6 +41,7 @@ pub fn main(init: std.process.Init) !void {
     const b: Bench = .{
         .gpa = init.gpa,
         .io = init.io,
+        .threaded = if (threaded) init.io else null,
         .out = &stdout.interface,
         .filters = filters.items,
         .min_ns = min_ms * std.time.ns_per_ms,
@@ -119,6 +123,8 @@ const detail_width = "48";
 const Bench = struct {
     gpa: std.mem.Allocator,
     io: std.Io,
+    /// Spreads texzel's encoding over threads, to see what that gains
+    threaded: ?std.Io,
     out: *std.Io.Writer,
     filters: []const []const u8,
     min_ns: u64,
@@ -231,10 +237,10 @@ const Bench = struct {
             const compressed = try b.gpa.alloc(u8, texzel.block.helpers.compressedSize(codec.blockType(), dimensions));
             defer b.gpa.free(compressed);
 
-            const Ctx = struct { image: *const texzel.core.RawImageData(PixelFormat), options: Options, compressed: []u8 };
-            const ms = try b.time(Ctx{ .image = image, .options = options, .compressed = compressed }, struct {
+            const Ctx = struct { image: *const texzel.core.RawImageData(PixelFormat), options: Options, compressed: []u8, io: ?std.Io };
+            const ms = try b.time(Ctx{ .image = image, .options = options, .compressed = compressed, .io = b.threaded }, struct {
                 fn run(ctx: Ctx) !void {
-                    try texzel.block.helpers.encodeInto(codec.blockType(), PixelFormat, ctx.image, ctx.options, ctx.compressed);
+                    try texzel.block.helpers.encodeInto(codec.blockType(), PixelFormat, ctx.image, ctx.options, ctx.compressed, ctx.io);
                 }
             }.run);
             if (texzel_ms == 0) texzel_ms = ms;

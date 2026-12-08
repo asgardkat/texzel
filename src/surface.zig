@@ -100,6 +100,8 @@ pub const EncodeError = error{
     OutOfMemory,
     /// Integer, depth and video formats, and ASTC, which texzel can't encode yet
     UnsupportedFormat,
+    /// Canceled through `EncodeOptions.io`
+    Canceled,
 };
 
 pub const EncodeOptions = struct {
@@ -107,6 +109,8 @@ pub const EncodeOptions = struct {
     quality: enum { fast, basic, slow } = .basic,
     /// Alpha's always 1, so BC7 spends every bit on colour
     opaque_: bool = false,
+    /// Spreads block compression over this `Io`'s threads. The output is the same.
+    io: ?std.Io = null,
 };
 
 /// `image` as `format`, `format.imageSize` bytes. sRGB formats take sRGB pixels. Free it with `allocator`.
@@ -154,8 +158,9 @@ fn encodeBlocks(allocator: Allocator, c: Codecs, format: Format, comptime Source
                 },
                 else => .{},
             };
-            return block_helpers.encodeImage(allocator, Block, Source, image, block_options) catch |err| switch (err) {
+            return block_helpers.encodeImage(allocator, Block, Source, image, block_options, options.io) catch |err| switch (err) {
                 error.OutOfMemory => error.OutOfMemory,
+                error.Canceled => error.Canceled,
                 // Sized from the image itself, so the blocks always fit
                 else => unreachable,
             };
