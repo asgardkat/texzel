@@ -1,4 +1,26 @@
 //! BCn, ETC2/EAC and ASTC, pixel conversion, whole textures, and image, DDS and KTX2 files.
+//!
+//! Add it to a project with `zig fetch --save git+https://github.com/tailflare/texzel`, then in `build.zig`:
+//!
+//! ```zig
+//! const texzel = b.dependency("texzel", .{ .target = target, .optimize = optimize });
+//! exe_mod.addImport("texzel", texzel.module("texzel"));
+//! ```
+//!
+//! Read an image, compress it to BC7, and decode it back:
+//!
+//! ```zig
+//! const image = try texzel.readFile(allocator, texzel.pixel_formats.RGBA8U, file_bytes, .{});
+//! defer image.deinit();
+//!
+//! const bc7 = try texzel.encode(allocator, .bc7, texzel.pixel_formats.RGBA8U, image, .{});
+//! defer allocator.free(bc7);
+//!
+//! const back = try texzel.decode(allocator, .bc7, texzel.pixel_formats.RGBA16F, image.dimensions, bc7, .{});
+//! defer back.deinit();
+//! ```
+//!
+//! Every format, file type and option is in the [README](https://github.com/tailflare/texzel#readme).
 
 const std = @import("std");
 
