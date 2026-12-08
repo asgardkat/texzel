@@ -2,6 +2,9 @@
 //! whichever holds the image. Ancillary chunks like gamma or text are skipped.
 
 const std = @import("std");
+const container = @import("../container.zig");
+const Error = container.Error;
+const ReadOptions = container.ReadOptions;
 const flate = std.compress.flate;
 
 const RawImageData = @import("../core/raw_image_data.zig").RawImageData;
@@ -10,23 +13,8 @@ const pixel_formats = @import("../pixel_formats.zig");
 const RGBA8U = pixel_formats.RGBA8U;
 const RGBA16U = pixel_formats.RGBA16U;
 
-pub const Error = error{
-    OutOfMemory,
-    /// Not a PNG file, or one that's cut short or doesn't add up
-    InvalidImage,
-    /// Wider or taller than `ReadOptions.max_side`
-    TooBig,
-    /// A critical chunk this doesn't know
-    UnsupportedFormat,
-};
-
 /// What every PNG file starts with.
 pub const magic = [8]u8{ 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n' };
-
-pub const ReadOptions = struct {
-    /// Bigger files are refused before decoding, so a bad one can't ask for gigabytes
-    max_side: u32 = 16384,
-};
 
 const ColorType = enum(u8) {
     gray = 0,
@@ -89,7 +77,7 @@ const Header = struct {
     }
 };
 
-/// Adam7's seven passes, as the first pixel and the step between them; plain images are one pass.
+/// Adam7's seven passes, as first pixel and step. Plain images are one pass.
 const Pass = struct {
     x: u8,
     y: u8,
@@ -408,7 +396,7 @@ fn writeFile(gpa: std.mem.Allocator, w: *std.Io.Writer, header: Header, rows: []
     }
     try compressor.finish();
 
-    // Readers take any split; a megabyte apiece keeps lengths well clear of the 2^31 limit
+    // Readers take any split. A megabyte apiece keeps lengths well clear of the 2^31 limit
     var rest = zlib.written();
     while (rest.len > 0) {
         const n = @min(rest.len, 1 << 20);

@@ -1,8 +1,10 @@
-//! Texture files. `read` and `write` handle single image ones; DDS and KTX2 have their own APIs.
+//! Texture files. `readTexture` reads any whole, and `read` and `write` handle single images.
 
 const std = @import("std");
 const RawImageData = @import("core/raw_image_data.zig").RawImageData;
 const pixel_formats = @import("pixel_formats.zig");
+const surface = @import("surface.zig");
+const tex = @import("core/texture.zig");
 
 pub const dds = @import("container/dds.zig");
 pub const exr = @import("container/exr.zig");
@@ -32,32 +34,92 @@ pub const FileFormat = enum {
     }
 };
 
+/// What every file format's reading and writing can fail with.
 pub const Error = error{
     OutOfMemory,
-    /// Not a file it can read, or sizes that don't add up
+    /// Not a file of its kind, or one that's cut short or doesn't add up
     InvalidImage,
-    /// Wider or taller than `ReadOptions.max_side`
+    /// Bigger than `ReadOptions` allows
     TooBig,
-    /// A format it can't read, like JPEG, or a part of one, like tiled EXR
+    /// Not handled here, like JPEG, tiled EXR, Basis Universal, or a format the file can't hold
     UnsupportedFormat,
 };
 
 pub const ReadOptions = struct {
-    /// Bigger files are refused before decoding, so a bad one can't ask for gigabytes
+    /// Wider, taller or deeper files are refused before decoding, so a bad one can't ask for gigabytes
     max_side: u32 = 16384,
+    /// DDS and KTX2 holding more than this are refused too, as layers and faces add up past `max_side`
+    max_bytes: u64 = 1 << 32,
 };
 
-/// EXR, PNG, BMP or TGA, as `PixelFormat`. Call `deinit` on it.
+/// Refuses a shape from a header that's bigger than `options` allow, then one that doesn't add up.
+pub fn checkShape(shape: tex.Shape, options: ReadOptions) Error!void {
+    if (@max(shape.width, shape.height, shape.depth) > options.max_side) return error.TooBig;
+    if (shape.levels > tex.max_levels) return error.InvalidImage;
+    if (shape.byteCount() > options.max_bytes) return error.TooBig;
+    shape.check() catch return error.InvalidImage;
+}
+
+/// The file formats texzel reads.
+pub const Kind = enum { dds, ktx2, exr, png, bmp, tga };
+
+/// What `bytes` look like, or null.
+pub fn kindOf(bytes: []const u8) ?Kind {
+    if (std.mem.startsWith(u8, bytes, dds.magic)) return .dds;
+    if (std.mem.startsWith(u8, bytes, &ktx2.identifier)) return .ktx2;
+    if (std.mem.startsWith(u8, bytes, &exr.magic)) return .exr;
+    if (std.mem.startsWith(u8, bytes, &png.magic)) return .png;
+    if (bmp.looksLike(bytes)) return .bmp;
+    // TGA has no magic, so it's last: JPEG and GIF never look like it
+    if (tga.looksLike(bytes)) return .tga;
+    return null;
+}
+
+/// Any file texzel reads, whole. A DDS points into `bytes`. Call `deinit` on it.
+/// Images are one level of `r8g8b8a8_srgb`, or `r32g32b32a32_sfloat` for EXR.
+pub fn readTexture(allocator: std.mem.Allocator, bytes: []const u8, options: ReadOptions) Error!tex.Texture {
+    const kind = kindOf(bytes) orelse return error.UnsupportedFormat;
+    switch (kind) {
+        .dds => return dds.parse(bytes, options),
+        .ktx2 => return ktx2.parse(allocator, bytes, options),
+        .exr => return imageTexture(allocator, .r32g32b32a32_sfloat, try exr.decode(allocator, pixel_formats.RGBA32F, bytes, options)),
+        .png, .bmp, .tga => return imageTexture(allocator, .r8g8b8a8_srgb, try readImage(allocator, kind, pixel_formats.RGBA8U, bytes, options)),
+    }
+}
+
+/// `image` as a texture of its own bytes, which are `format`. Frees the image.
+fn imageTexture(allocator: std.mem.Allocator, format: @import("core/format.zig").Format, image: anytype) Error!tex.Texture {
+    defer image.deinit();
+    var t = tex.Texture.alloc(allocator, .{ .format = format, .width = image.dimensions.width, .height = image.dimensions.height }, .level_major) catch |err| return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => error.InvalidImage,
+    };
+    @memcpy(t.surfaceMut(0, 0) catch unreachable, image.asBuffer());
+    return t;
+}
+
+/// Any file texzel reads as `PixelFormat`: the first surface of a DDS or KTX2. Call `deinit` on it.
 pub fn read(allocator: std.mem.Allocator, comptime PixelFormat: type, bytes: []const u8, options: ReadOptions) Error!*RawImageData(PixelFormat) {
-    if (std.mem.startsWith(u8, bytes, &exr.magic)) return exr.decode(allocator, PixelFormat, bytes, .{ .max_side = options.max_side });
-    if (std.mem.startsWith(u8, bytes, &png.magic)) return png.decode(allocator, PixelFormat, bytes, .{ .max_side = options.max_side });
-    const rgba = if (bmp.looksLike(bytes))
-        try bmp.decode(allocator, bytes, .{ .max_side = options.max_side })
-        // TGA has no magic, so it's last: JPEG and GIF never look like it
-    else if (tga.looksLike(bytes))
-        try tga.decode(allocator, bytes, .{ .max_side = options.max_side })
-    else
-        return error.UnsupportedFormat;
+    const kind = kindOf(bytes) orelse return error.UnsupportedFormat;
+    return readImage(allocator, kind, PixelFormat, bytes, options);
+}
+
+fn readImage(allocator: std.mem.Allocator, kind: Kind, comptime PixelFormat: type, bytes: []const u8, options: ReadOptions) Error!*RawImageData(PixelFormat) {
+    const rgba = switch (kind) {
+        .dds, .ktx2 => {
+            var t = try readTexture(allocator, bytes, options);
+            defer t.deinit();
+            return surface.decodeSurface(allocator, PixelFormat, t.shape.format, t.shape.dimensions(), t.surface(0, 0) catch unreachable, .{}) catch |err| switch (err) {
+                error.OutOfMemory => error.OutOfMemory,
+                error.UnsupportedFormat => error.UnsupportedFormat,
+                else => error.InvalidImage,
+            };
+        },
+        .exr => return exr.decode(allocator, PixelFormat, bytes, options),
+        .png => return png.decode(allocator, PixelFormat, bytes, options),
+        .bmp => try bmp.decode(allocator, bytes, options),
+        .tga => try tga.decode(allocator, bytes, options),
+    };
     if (PixelFormat == pixel_formats.RGBA8U) return rgba;
     defer rgba.deinit();
     return convert(allocator, PixelFormat, rgba);
@@ -114,7 +176,7 @@ test "read and write" {
 
 test "files from another writer match its own decode" {
     const resources = @import("testing.zig");
-    // Made with Pillow from `ziggy.rgba` shrunk to 37 by 29; CRC32s of Pillow's RGBA decode of each
+    // Made with Pillow from `ziggy.rgba` shrunk to 37 by 29, with CRC32s of Pillow's RGBA decode of each
     const files = [_]struct { []const u8, u32 }{
         .{ "ziggy_rgba.png", 0x32c629b0 },
         .{ "ziggy_rgb.png", 0xabb32cd3 },
@@ -145,4 +207,65 @@ test "files from another writer match its own decode" {
             return err;
         };
     }
+}
+
+test "a texture goes from DDS to KTX2 and back unchanged" {
+    const gpa = std.testing.allocator;
+    const core = @import("core.zig");
+    const shape: core.Shape = .{ .format = .bc7_srgb, .width = 8, .height = 8, .levels = 4, .layers = 1, .cube = true, .alpha = .premultiplied };
+    const bytes = try gpa.alloc(u8, shape.dataSize());
+    defer gpa.free(bytes);
+    for (bytes, 0..) |*b, i| b.* = @truncate(i * 3);
+
+    var first: std.Io.Writer.Allocating = .init(gpa);
+    defer first.deinit();
+    try dds.write(&first.writer, try core.Texture.view(shape, .item_major, bytes), .{});
+    const from_dds = try dds.parse(first.written(), .{});
+
+    var middle: std.Io.Writer.Allocating = .init(gpa);
+    defer middle.deinit();
+    try ktx2.write(gpa, &middle.writer, from_dds, .{ .supercompression = .zlib });
+    var from_ktx2 = try ktx2.parse(gpa, middle.written(), .{});
+    defer from_ktx2.deinit();
+    try std.testing.expectEqualDeep(shape, from_ktx2.shape);
+
+    var last: std.Io.Writer.Allocating = .init(gpa);
+    defer last.deinit();
+    try dds.write(&last.writer, from_ktx2, .{});
+    try std.testing.expectEqualSlices(u8, first.written(), last.written());
+}
+
+test "any file reads as a texture, and textures past the limits are refused" {
+    const gpa = std.testing.allocator;
+    const core = @import("core.zig");
+    var rgba = [_]pixel_formats.RGBA8U{ .{ .r = 1 }, .{ .g = 2 } };
+    const image: RawImageData(pixel_formats.RGBA8U) = .{ .allocator = gpa, .dimensions = .{ .width = 2, .height = 1 }, .data = &rgba };
+    const file = try write(gpa, .png, pixel_formats.RGBA8U, &image, .{});
+    defer gpa.free(file);
+    var from_png = try readTexture(gpa, file, .{});
+    defer from_png.deinit();
+    try std.testing.expectEqual(core.Format.r8g8b8a8_srgb, from_png.shape.format);
+    try std.testing.expectEqualSlices(u8, std.mem.sliceAsBytes(&rgba), try from_png.surface(0, 0));
+
+    // A 4096 x 4096 RGBA float array of 64, written zlib compressed so it's small
+    const shape: core.Shape = .{ .format = .r32g32b32a32_sfloat, .width = 4096, .height = 4096, .layers = 64 };
+    var levels: std.Io.Writer.Allocating = .init(gpa);
+    defer levels.deinit();
+    try ktx2.write(gpa, &levels.writer, try core.Texture.view(.{ .format = .r8_unorm, .width = 1 }, .level_major, &.{0}), .{ .supercompression = .zlib });
+    // Claims the big shape, so it's refused before anything that size is made
+    const bytes = levels.written();
+    std.mem.writeInt(u32, bytes[12..16], 109, .little);
+    std.mem.writeInt(u32, bytes[20..24], shape.width, .little);
+    std.mem.writeInt(u32, bytes[24..28], shape.height, .little);
+    std.mem.writeInt(u32, bytes[32..36], shape.layers, .little);
+    try std.testing.expectError(error.TooBig, readTexture(gpa, bytes, .{}));
+    try std.testing.expectError(error.TooBig, readTexture(gpa, file, .{ .max_side = 1 }));
+
+    // A DDS's first surface reads as an image
+    var dds_file: std.Io.Writer.Allocating = .init(gpa);
+    defer dds_file.deinit();
+    try dds.write(&dds_file.writer, from_png, .{});
+    const first = try read(gpa, pixel_formats.RGBA8U, dds_file.written(), .{});
+    defer first.deinit();
+    try std.testing.expectEqualSlices(pixel_formats.RGBA8U, &rgba, first.data);
 }

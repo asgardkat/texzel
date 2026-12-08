@@ -2,24 +2,12 @@
 //! Writes 24 bit, or 32 with alpha.
 
 const std = @import("std");
+const container = @import("../container.zig");
+const Error = container.Error;
+const ReadOptions = container.ReadOptions;
 
 const RawImageData = @import("../core/raw_image_data.zig").RawImageData;
 const RGBA8U = @import("../pixel_formats.zig").RGBA8U;
-
-pub const Error = error{
-    OutOfMemory,
-    /// Not a BMP file, or one that's cut short or doesn't add up
-    InvalidImage,
-    /// Wider or taller than `ReadOptions.max_side`
-    TooBig,
-    /// JPEG or PNG inside, or an OS/2 header
-    UnsupportedFormat,
-};
-
-pub const ReadOptions = struct {
-    /// Bigger files are refused before decoding, so a bad one can't ask for gigabytes
-    max_side: u32 = 16384,
-};
 
 pub fn looksLike(bytes: []const u8) bool {
     return std.mem.startsWith(u8, bytes, "BM");
@@ -172,7 +160,7 @@ pub fn decode(gpa: std.mem.Allocator, bytes: []const u8, options: ReadOptions) E
     return image;
 }
 
-/// The image row a file row lands on; files are bottom up unless the height's negative.
+/// The image row a file row lands on. Files are bottom up unless the height's negative.
 fn rowOf(image: *RawImageData(RGBA8U), file_row: usize, top_down: bool) []RGBA8U {
     const h = image.dimensions.height;
     const w = image.dimensions.width;
@@ -362,7 +350,7 @@ test "32 bit with alpha all 0 is opaque" {
 
 test "RLE8 and RLE4" {
     const palette = [_]u8{ 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 20, 0, 0, 0, 30, 0 };
-    // 4 by 2: bottom row a run of 3 index 1 then end of line; top row 3 as they are (padded) then end
+    // 4 by 2: bottom row a run of 3 index 1 then end of line, top row 3 as they are (padded) then end
     const rle8 = try testFile(4, 2, 8, .rle8, 4, &(palette ++ .{ 3, 1, 0, 0, 0, 3, 2, 3, 0, 0, 0, 1 }));
     defer testing.allocator.free(rle8);
     const a = try decode(testing.allocator, rle8, .{});

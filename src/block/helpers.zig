@@ -33,11 +33,26 @@ pub fn decodeInto(
     options: BlockType.DecodeOptions,
     pixels: []PixelFormat,
 ) !void {
-    const blocks = calculateBlocksInTexture(BlockType, dimensions);
-
     if (compressed_data.len < compressedSize(BlockType, dimensions)) return error.SourceTooSmall;
     if (pixels.len < dimensions.size()) return error.DestinationTooSmall;
-    const compressed_blocks = std.mem.bytesAsSlice(BlockType, compressed_data[0 .. blocks.size() * @sizeOf(BlockType)]);
+    // Volumes are slices of 2D blocks, one after another
+    const slice = dimensions.slice();
+    const slice_bytes = compressedSize(BlockType, slice);
+    for (0..dimensions.depth) |z| {
+        decodeSlice(BlockType, PixelFormat, slice, compressed_data[z * slice_bytes ..][0..slice_bytes], options, pixels[z * slice.size() ..][0..slice.size()]);
+    }
+}
+
+fn decodeSlice(
+    comptime BlockType: type,
+    comptime PixelFormat: type,
+    dimensions: Dimensions,
+    compressed_data: []const u8,
+    options: BlockType.DecodeOptions,
+    pixels: []PixelFormat,
+) void {
+    const blocks = calculateBlocksInTexture(BlockType, dimensions);
+    const compressed_blocks = std.mem.bytesAsSlice(BlockType, compressed_data);
 
     for (0..blocks.height) |by| {
         for (0..blocks.width) |bx| {
@@ -105,9 +120,24 @@ pub fn encodeInto(
     comptime std.debug.assert(@alignOf(BlockType) == 1);
 
     const dimensions = image_data.dimensions;
-    const blocks = calculateBlocksInTexture(BlockType, dimensions);
     if (compressed.len < compressedSize(BlockType, dimensions)) return error.DestinationTooSmall;
-    const compressed_blocks = std.mem.bytesAsSlice(BlockType, compressed[0 .. blocks.size() * @sizeOf(BlockType)]);
+    const slice = dimensions.slice();
+    const slice_bytes = compressedSize(BlockType, slice);
+    for (0..dimensions.depth) |z| {
+        encodeSlice(BlockType, PixelFormat, slice, image_data.data[z * slice.size() ..][0..slice.size()], options, compressed[z * slice_bytes ..][0..slice_bytes]);
+    }
+}
+
+fn encodeSlice(
+    comptime BlockType: type,
+    comptime PixelFormat: type,
+    dimensions: Dimensions,
+    pixels: []const PixelFormat,
+    options: BlockType.EncodeOptions,
+    compressed: []u8,
+) void {
+    const blocks = calculateBlocksInTexture(BlockType, dimensions);
+    const compressed_blocks = std.mem.bytesAsSlice(BlockType, compressed);
 
     // Pixels past the edge reuse the last valid texel so padding doesn't skew the endpoints much.
     var last_valid: BlockType.TexelFormat = .{};
@@ -122,7 +152,7 @@ pub fn encodeInto(
                     const global_y = by * BlockType.texel_height + y;
 
                     if (global_x < dimensions.width and global_y < dimensions.height) {
-                        const pixel = image_data.data[global_y * dimensions.width + global_x];
+                        const pixel = pixels[global_y * dimensions.width + global_x];
                         last_valid = if (BlockType.TexelFormat == PixelFormat)
                             pixel
                         else
@@ -166,6 +196,7 @@ pub fn calculateBlocksInTexture(comptime BlockType: type, dimensions: Dimensions
     return .{
         .width = std.math.divCeil(u32, dimensions.width, BlockType.texel_width) catch unreachable,
         .height = std.math.divCeil(u32, dimensions.height, BlockType.texel_height) catch unreachable,
+        .depth = dimensions.depth,
     };
 }
 

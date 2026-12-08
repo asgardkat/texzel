@@ -99,6 +99,17 @@ fn convertField(value: anytype, comptime Target: type) Target {
     };
 }
 
+/// An sRGB encoded value, 0..1, as linear light.
+pub fn srgbToLinear(v: f32) f32 {
+    return if (v <= 0.04045) v / 12.92 else std.math.pow(f32, (v + 0.055) / 1.055, 2.4);
+}
+
+/// Linear light as an sRGB encoded value, clamped to 0..1.
+pub fn linearToSrgb(v: f32) f32 {
+    const c = std.math.clamp(v, 0, 1);
+    return if (c <= 0.0031308) c * 12.92 else 1.055 * std.math.pow(f32, c, 1.0 / 2.4) - 0.055;
+}
+
 /// Scales a snorm int to another width, keeping -max, 0 and max, rounding to nearest.
 pub fn scaleSnorm(source_value: anytype, comptime TargetType: type) TargetType {
     const SourceType = @TypeOf(source_value);

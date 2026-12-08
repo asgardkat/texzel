@@ -1,5 +1,5 @@
-//! Common pixel layouts; any struct of ints and floats works too. Packed ones are named like Vulkan's,
-//! top bits first, and convert through their `Unpacked` struct.
+//! Common pixel layouts. Any struct of ints and floats works too.
+//! Packed ones are named like Vulkan's, top bits first, and convert through `Unpacked`.
 
 const small_float = @import("core/small_float.zig");
 
@@ -96,6 +96,66 @@ pub const RGBA32F = extern struct {
     a: f32 = 1.0,
 };
 
+/// Alpha alone.
+pub const A8U = extern struct {
+    a: u8 = 255,
+};
+
+/// Blue first, with a byte that's ignored.
+pub const BGRX8U = extern struct {
+    b: u8 = 0,
+    g: u8 = 0,
+    r: u8 = 0,
+    x: u8 = 255,
+};
+
+/// Snorm, like `R8S`.
+pub const RGB8S = extern struct {
+    r: i8 = 0,
+    g: i8 = 0,
+    b: i8 = 0,
+};
+
+/// Snorm, like `R8S`.
+pub const RGBA8S = extern struct {
+    r: i8 = 0,
+    g: i8 = 0,
+    b: i8 = 0,
+    a: i8 = 127,
+};
+
+/// Snorm, like `R16S`.
+pub const RGBA16S = extern struct {
+    r: i16 = 0,
+    g: i16 = 0,
+    b: i16 = 0,
+    a: i16 = 32767,
+};
+
+pub const R16F = extern struct {
+    r: f16 = 0,
+};
+
+pub const RG16F = extern struct {
+    r: f16 = 0,
+    g: f16 = 0,
+};
+
+pub const R32F = extern struct {
+    r: f32 = 0,
+};
+
+pub const RG32F = extern struct {
+    r: f32 = 0,
+    g: f32 = 0,
+};
+
+pub const RGB32F = extern struct {
+    r: f32 = 0,
+    g: f32 = 0,
+    b: f32 = 0,
+};
+
 /// Red on top, blue at the bottom. `DXGI_FORMAT_B5G6R5_UNORM`.
 pub const R5G6B5U = bitpack struct(u16) {
     b: u5 = 0,
@@ -133,6 +193,29 @@ pub const A1R5G5B5U = bitpack struct(u16) {
     g: u5 = 0,
     r: u5 = 0,
     a: u1 = 1,
+};
+
+/// Blue on top, red at the bottom. `VK_FORMAT_B5G6R5_UNORM_PACK16`.
+pub const B5G6R5U = bitpack struct(u16) {
+    r: u5 = 0,
+    g: u6 = 0,
+    b: u5 = 0,
+};
+
+/// Blue on top, alpha at the bottom. `VK_FORMAT_B4G4R4A4_UNORM_PACK16`.
+pub const B4G4R4A4U = bitpack struct(u16) {
+    a: u4 = 15,
+    r: u4 = 0,
+    g: u4 = 0,
+    b: u4 = 0,
+};
+
+/// Blue on top, alpha at the bottom. `VK_FORMAT_B5G5R5A1_UNORM_PACK16`.
+pub const B5G5R5A1U = bitpack struct(u16) {
+    a: u1 = 1,
+    r: u5 = 0,
+    g: u5 = 0,
+    b: u5 = 0,
 };
 
 /// Alpha on top, red at the bottom. `DXGI_FORMAT_R10G10B10A2_UNORM`.

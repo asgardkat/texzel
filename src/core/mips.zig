@@ -1,9 +1,9 @@
-//! Mip chains: each level half the last, down to 1 x 1, averaged in float over the exact area each
-//! texel covers, so odd sizes come out right too.
+//! Mip chains, averaged in float over the exact area each texel covers, so odd sizes work.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
+const conversion = @import("conversion.zig");
 const Dimensions = @import("Dimensions.zig");
 const RawImageData = @import("raw_image_data.zig").RawImageData;
 const RGBA32F = @import("../pixel_formats.zig").RGBA32F;
@@ -11,8 +11,7 @@ const RGBA32F = @import("../pixel_formats.zig").RGBA32F;
 pub const Options = struct {
     /// Colour is sRGB encoded, as most 8-bit images are: averaged in linear light, so it doesn't darken.
     srgb: bool = false,
-    /// Colour weighted by alpha, for straight alpha, so clear texels don't darken what's beside them.
-    /// Off for alpha that isn't coverage, like a mask or roughness.
+    /// Weight colour by alpha so clear texels don't darken others. Off for masks and the like.
     alpha_weighted: bool = true,
     /// Clear texels take their visible neighbours' colour, as bilinear sampling mixes it in at edges.
     bleed: bool = true,
@@ -20,14 +19,15 @@ pub const Options = struct {
     max_levels: u32 = 0,
 };
 
-/// Levels from `dimensions` down to 1 x 1, the image itself among them.
+/// Levels from `dimensions` down to 1 x 1 x 1, the image itself among them.
 pub fn count(dimensions: Dimensions) u32 {
-    return std.math.log2_int(u32, @max(dimensions.width, dimensions.height, 1)) + 1;
+    return @as(u32, std.math.log2_int(u32, @max(dimensions.width, dimensions.height, dimensions.depth, 1))) + 1;
 }
 
 /// Level `level`'s size, 0 being the image's.
 pub fn dimensionsOf(dimensions: Dimensions, level: u32) Dimensions {
-    return .{ .width = @max(1, dimensions.width >> @intCast(level)), .height = @max(1, dimensions.height >> @intCast(level)) };
+    const l: u5 = @intCast(@min(level, 31));
+    return .{ .width = @max(1, dimensions.width >> l), .height = @max(1, dimensions.height >> l), .depth = @max(1, dimensions.depth >> l) };
 }
 
 /// Every level below an image, largest first.
@@ -48,11 +48,17 @@ pub fn generate(allocator: Allocator, comptime PixelFormat: type, image: *const 
     const all = count(image.dimensions) - 1;
     const n = if (options.max_levels == 0) all else @min(all, options.max_levels);
     const levels = try allocator.alloc(*RawImageData(PixelFormat), n);
+    errdefer allocator.free(levels);
+    try generateInto(allocator, PixelFormat, image, levels, options);
+    return .{ .allocator = allocator, .levels = levels };
+}
+
+/// `generate` into `levels`, as many as it holds, ignoring `max_levels`. None are left made on error.
+pub fn generateInto(allocator: Allocator, comptime PixelFormat: type, image: *const RawImageData(PixelFormat), levels: []*RawImageData(PixelFormat), options: Options) !void {
+    std.debug.assert(levels.len < count(image.dimensions));
+    if (levels.len == 0) return;
     var made: usize = 0;
-    errdefer {
-        for (levels[0..made]) |l| l.deinit();
-        allocator.free(levels);
-    }
+    errdefer for (levels[0..made]) |l| l.deinit();
 
     // Linear, alpha weighted, in float, as each level's made from the last
     var above = try image.convertTo(allocator, RGBA32F);
@@ -75,7 +81,6 @@ pub fn generate(allocator: Allocator, comptime PixelFormat: type, image: *const 
         above.deinit();
         above = below;
     }
-    return .{ .allocator = allocator, .levels = levels };
 }
 
 /// Gives `image`'s clear texels their visible neighbours' colour, as `Options.bleed` does a level's.
@@ -92,9 +97,9 @@ pub fn bleed(allocator: Allocator, comptime PixelFormat: type, image: *RawImageD
 fn toWorking(t: RGBA32F, options: Options) RGBA32F {
     var c = t;
     if (options.srgb) {
-        c.r = toLinear(c.r);
-        c.g = toLinear(c.g);
-        c.b = toLinear(c.b);
+        c.r = conversion.srgbToLinear(c.r);
+        c.g = conversion.srgbToLinear(c.g);
+        c.b = conversion.srgbToLinear(c.b);
     }
     if (options.alpha_weighted) {
         c.r *= c.a;
@@ -113,20 +118,11 @@ fn fromWorking(t: RGBA32F, options: Options) RGBA32F {
         c.b *= k;
     }
     if (options.srgb) {
-        c.r = toSrgb(c.r);
-        c.g = toSrgb(c.g);
-        c.b = toSrgb(c.b);
+        c.r = conversion.linearToSrgb(c.r);
+        c.g = conversion.linearToSrgb(c.g);
+        c.b = conversion.linearToSrgb(c.b);
     }
     return c;
-}
-
-fn toLinear(v: f32) f32 {
-    return if (v <= 0.04045) v / 12.92 else std.math.pow(f32, (v + 0.055) / 1.055, 2.4);
-}
-
-fn toSrgb(v: f32) f32 {
-    const c = std.math.clamp(v, 0, 1);
-    return if (c <= 0.0031308) c * 12.92 else 1.055 * std.math.pow(f32, c, 1.0 / 2.4) - 0.055;
 }
 
 /// Source texels one output texel covers along an axis, and how much of each.
@@ -151,29 +147,36 @@ fn spanOf(i: u32, from: u32, to: u32) Span {
 
 fn shrink(allocator: Allocator, from: *const RawImageData(RGBA32F), to: *RawImageData(RGBA32F)) !void {
     const fw = from.dimensions.width;
+    const fh = from.dimensions.height;
     const tw = to.dimensions.width;
     const th = to.dimensions.height;
     const xs = try allocator.alloc(Span, tw);
     defer allocator.free(xs);
     for (xs, 0..) |*s, x| s.* = spanOf(@intCast(x), fw, tw);
-    for (0..th) |y| {
-        const ys = spanOf(@intCast(y), from.dimensions.height, th);
-        for (xs, 0..) |xspan, x| {
-            var sum: @Vector(4, f32) = @splat(0);
-            for (0..ys.len) |j| for (0..xspan.len) |k| {
-                const t = from.data[(ys.first + j) * fw + xspan.first + k];
-                const w: @Vector(4, f32) = @splat(ys.weights[j] * xspan.weights[k]);
-                sum += @as(@Vector(4, f32), .{ t.r, t.g, t.b, t.a }) * w;
-            };
-            to.data[y * tw + x] = .{ .r = sum[0], .g = sum[1], .b = sum[2], .a = sum[3] };
+    var at: usize = 0;
+    for (0..to.dimensions.depth) |z| {
+        const zs = spanOf(@intCast(z), from.dimensions.depth, to.dimensions.depth);
+        for (0..th) |y| {
+            const ys = spanOf(@intCast(y), fh, th);
+            for (xs) |xspan| {
+                var sum: @Vector(4, f32) = @splat(0);
+                for (0..zs.len) |i| for (0..ys.len) |j| for (0..xspan.len) |k| {
+                    const t = from.data[((zs.first + i) * fh + ys.first + j) * fw + xspan.first + k];
+                    const w: @Vector(4, f32) = @splat(zs.weights[i] * ys.weights[j] * xspan.weights[k]);
+                    sum += @as(@Vector(4, f32), .{ t.r, t.g, t.b, t.a }) * w;
+                };
+                to.data[at] = .{ .r = sum[0], .g = sum[1], .b = sum[2], .a = sum[3] };
+                at += 1;
+            }
         }
     }
 }
 
-/// Two rings out from what's visible, as bilinear sampling only reaches the next texel.
+/// Two rings out from what's visible, as filtering reaches one texel. Volumes bleed across slices too.
 fn bleedFloat(allocator: Allocator, image: *RawImageData(RGBA32F)) !void {
     const w = image.dimensions.width;
     const h = image.dimensions.height;
+    const d = image.dimensions.depth;
     const coloured = try allocator.alloc(bool, image.data.len);
     defer allocator.free(coloured);
     const filled = try allocator.alloc(bool, image.data.len);
@@ -181,16 +184,17 @@ fn bleedFloat(allocator: Allocator, image: *RawImageData(RGBA32F)) !void {
     for (coloured, image.data) |*c, t| c.* = t.a > 0;
     for (0..2) |_| {
         @memset(filled, false);
-        for (0..h) |y| for (0..w) |x| {
-            const at = y * w + x;
+        for (0..d) |z| for (0..h) |y| for (0..w) |x| {
+            const at = (z * h + y) * w + x;
             if (coloured[at]) continue;
             var sum: [3]f32 = @splat(0);
             var n: f32 = 0;
-            for ([_]i64{ -1, 0, 1 }) |dy| for ([_]i64{ -1, 0, 1 }) |dx| {
+            for ([_]i64{ -1, 0, 1 }) |dz| for ([_]i64{ -1, 0, 1 }) |dy| for ([_]i64{ -1, 0, 1 }) |dx| {
+                const nz = @as(i64, @intCast(z)) + dz;
                 const ny = @as(i64, @intCast(y)) + dy;
                 const nx = @as(i64, @intCast(x)) + dx;
-                if (ny < 0 or nx < 0 or ny >= h or nx >= w) continue;
-                const near: usize = @intCast(ny * w + nx);
+                if (nz < 0 or ny < 0 or nx < 0 or nz >= d or ny >= h or nx >= w) continue;
+                const near: usize = @intCast((nz * h + ny) * w + nx);
                 if (!coloured[near]) continue;
                 const t = image.data[near];
                 sum[0] += t.r;
@@ -250,4 +254,20 @@ test "sRGB averages in linear light, and clear texels neither darken nor stay bl
     const g = try generate(testing.allocator, pixel_formats.RGBA8U, grey, .{ .srgb = true });
     defer g.deinit();
     try testing.expectEqual(188, g.levels[0].data[0].r);
+}
+
+test "volumes halve in depth too, averaging slices" {
+    try testing.expectEqual(4, count(.{ .width = 2, .height = 2, .depth = 8 }));
+    try testing.expectEqual(Dimensions{ .width = 1, .height = 1, .depth = 2 }, dimensionsOf(.{ .width = 2, .height = 2, .depth = 8 }, 2));
+
+    // 1 x 1 x 4: slices 0, 1, 0, 1 average to a half, then stay there
+    const image = try RawImageData(RGBA32F).init(testing.allocator, .{ .width = 1, .height = 1, .depth = 4 });
+    defer image.deinit();
+    for (image.data, 0..) |*t, z| t.* = .{ .r = @floatFromInt(z % 2) };
+    const chain = try generate(testing.allocator, RGBA32F, image, .{});
+    defer chain.deinit();
+    try testing.expectEqual(2, chain.levels.len);
+    try testing.expectEqual(2, chain.levels[0].dimensions.depth);
+    for (chain.levels[0].data) |t| try testing.expectApproxEqAbs(0.5, t.r, 1e-6);
+    try testing.expectApproxEqAbs(0.5, chain.levels[1].data[0].r, 1e-6);
 }

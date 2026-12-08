@@ -1,22 +1,12 @@
 //! TGA: true color, gray and color mapped, raw or RLE, from any corner. Writes 24 bit, or 32 with alpha.
 
 const std = @import("std");
+const container = @import("../container.zig");
+const Error = container.Error;
+const ReadOptions = container.ReadOptions;
 
 const RawImageData = @import("../core/raw_image_data.zig").RawImageData;
 const RGBA8U = @import("../pixel_formats.zig").RGBA8U;
-
-pub const Error = error{
-    OutOfMemory,
-    /// Not a TGA file, or one that's cut short or doesn't add up
-    InvalidImage,
-    /// Wider or taller than `ReadOptions.max_side`
-    TooBig,
-};
-
-pub const ReadOptions = struct {
-    /// Bigger files are refused before decoding, so a bad one can't ask for gigabytes
-    max_side: u32 = 16384,
-};
 
 pub const WriteOptions = struct {
     /// Run length encoded, smaller for flat images and never much bigger

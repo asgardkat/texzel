@@ -207,8 +207,8 @@ pub const BC7Block = extern struct {
 
                 // Handle rotation
                 switch (rotation) {
-                    1 => std.mem.swap(u8, &resolved.a, &resolved.r), // 01 – Block format is Scalar(R) Vector(AGB) - swap A and R
-                    2 => std.mem.swap(u8, &resolved.a, &resolved.g), // 10 – Block format is Scalar(G) Vector(RAB) - swap A and G
+                    1 => std.mem.swap(u8, &resolved.a, &resolved.r), // 01: Scalar(R) Vector(AGB), swap A and R
+                    2 => std.mem.swap(u8, &resolved.a, &resolved.g), // 10: Scalar(G) Vector(RAB), swap A and G
                     3 => std.mem.swap(u8, &resolved.a, &resolved.b), // 11 - Block format is Scalar(B) Vector(RGA) - swap A and B
                     else => {},
                 }

@@ -99,6 +99,9 @@ block: [64]f32,
 data: [5]u32,
 opaque_err: f32,
 best_err: f32,
+/// Each partition's RGB endpoints, 2-subset then 3-subset. `segmented` marks those found.
+part_ep: [128][24]f32,
+segmented: u128,
 
 pub fn createEncoder(raw_texels: [BC7Block.texel_count]BC7Block.TexelFormat, options: Settings) BC7Enc {
     var encoder = BC7Enc{
@@ -107,6 +110,8 @@ pub fn createEncoder(raw_texels: [BC7Block.texel_count]BC7Block.TexelFormat, opt
         .opaque_err = 0.0,
         .best_err = std.math.inf(f32),
         .data = @splat(0),
+        .part_ep = undefined,
+        .segmented = 0,
     };
 
     for (0..BC7Block.texel_height) |y| {
@@ -607,9 +612,18 @@ fn encMode01237PartFast(
     const channels: u32 = if (mode == 7) 4 else 3;
 
     var ep: [24]f32 = @splat(0.0);
-    for (0..pairs) |j| {
-        const mask = common.getPatternMask(part_id, @intCast(j));
-        blockSegment(ep[j * 8 ..], &encoder.block, mask, channels);
+    const bit = @as(u128, 1) << @intCast(part_id);
+    if (channels == 3 and encoder.segmented & bit != 0) {
+        ep = encoder.part_ep[@intCast(part_id)];
+    } else {
+        for (0..pairs) |j| {
+            const mask = common.getPatternMask(part_id, @intCast(j));
+            blockSegment(ep[j * 8 ..], &encoder.block, mask, channels);
+        }
+        if (channels == 3) {
+            encoder.part_ep[@intCast(part_id)] = ep;
+            encoder.segmented |= bit;
+        }
     }
 
     eqQuantDequant(qep, &ep, mode, channels);

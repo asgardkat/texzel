@@ -1,4 +1,4 @@
-//! Texture encoding and decoding: BCn, ETC2/EAC and ASTC, pixel conversion, and image and DDS files.
+//! BCn, ETC2/EAC and ASTC, pixel conversion, whole textures, and image, DDS and KTX2 files.
 
 const std = @import("std");
 
@@ -7,6 +7,8 @@ pub const block = @import("block.zig");
 pub const pixel_formats = @import("pixel_formats.zig");
 pub const Codecs = @import("codecs.zig").Codecs;
 pub const container = @import("container.zig");
+const surface = @import("surface.zig");
+const images = @import("images.zig");
 
 /// A copy of `buffer`'s pixels. Call `deinit` on it.
 pub fn rawImageFromBuffer(
@@ -50,11 +52,33 @@ pub fn decode(
     return block.helpers.decodeImage(allocator, codec.blockType(), PixelFormat, dimensions, compressed_data, options);
 }
 
+/// One surface of a `core.Format` known at runtime, as `Target`. Call `deinit` on it.
+pub const decodeSurface = surface.decodeSurface;
+pub const DecodeSurfaceOptions = surface.DecodeOptions;
+pub const DecodeSurfaceError = surface.DecodeError;
+
+/// An image as one surface of a `core.Format` known at runtime. Free it with `allocator`.
+pub const encodeSurface = surface.encodeSurface;
+pub const EncodeSurfaceOptions = surface.EncodeOptions;
+pub const EncodeSurfaceError = surface.EncodeError;
+
+/// Every surface of a texture as pixels, for cubes, arrays and volumes.
+pub const Images = images.Images;
+pub const decodeTexture = images.decodeTexture;
+pub const encodeTexture = images.encodeTexture;
+/// Mips for every face, layer and volume of `Images`, or of a `core.Texture` in its own format.
+pub const generateMips = images.generateMips;
+pub const regenerateMips = images.regenerateMips;
+pub const MipOptions = images.MipOptions;
+
 /// What `writeFile` can make.
 pub const FileFormat = container.FileFormat;
 
-/// An EXR, PNG, BMP or TGA, as `PixelFormat`. Call `deinit` on it.
+/// Any file texzel reads, as `PixelFormat`: the first surface of a DDS or KTX2. Call `deinit` on it.
 pub const readFile = container.read;
+
+/// Any file texzel reads, whole, as a `core.Texture`. Call `deinit` on it.
+pub const readTexture = container.readTexture;
 
 /// `image` as a `format` file. Free it with `allocator`.
 pub const writeFile = container.write;
@@ -64,6 +88,8 @@ test {
     std.testing.refAllDecls(core);
     std.testing.refAllDecls(block);
     std.testing.refAllDecls(container);
+    std.testing.refAllDecls(surface);
+    std.testing.refAllDecls(images);
 }
 
 test "packed formats work as codec inputs and outputs" {

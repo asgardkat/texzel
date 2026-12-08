@@ -1,11 +1,4 @@
-//! Times texzel against other texture libraries. Run with `zig build bench -Doptimize=ReleaseFast`.
-//!
-//! Decoders are checked against texzel's output. Encoders, texzel's included, are scored by decoding
-//! their output with an independent decoder (bcdec for BCn, etcdec for ETC2/EAC) and comparing it to
-//! the source, so the quality numbers never trust texzel's own decoder.
-//!
-//! Arguments after `--` filter rows by substring, e.g. `zig build bench -Doptimize=ReleaseFast -- etc2 "decode bc7"`.
-//! `--min-ms=N` sets how long each measurement runs for (default 300).
+//! Times texzel against other texture libraries. See bench/README.md.
 
 const std = @import("std");
 const texzel = @import("texzel");
@@ -26,9 +19,12 @@ pub fn main(init: std.process.Init) !void {
 
     var filters: std.ArrayList([]const u8) = .empty;
     var min_ms: u64 = 300;
+    var markdown = false;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     for (args[1..]) |arg| {
-        if (std.mem.startsWith(u8, arg, "--min-ms=")) {
+        if (std.mem.eql(u8, arg, "--markdown")) {
+            markdown = true;
+        } else if (std.mem.startsWith(u8, arg, "--min-ms=")) {
             min_ms = try std.fmt.parseInt(u64, arg["--min-ms=".len..], 10);
         } else {
             try filters.append(init.arena.allocator(), arg);
@@ -38,12 +34,14 @@ pub fn main(init: std.process.Init) !void {
     c.bc7enc_bench_init();
     c.rgbcx_bench_init();
 
+    var report: Report = .{ .arena = init.arena.allocator() };
     const b: Bench = .{
         .gpa = init.gpa,
         .io = init.io,
         .out = &stdout.interface,
         .filters = filters.items,
         .min_ns = min_ms * std.time.ns_per_ms,
+        .report = &report,
     };
 
     try b.out.print("Times are per image, each side writing into an output it reuses. The ratio is texzel's time\n", .{});
@@ -107,6 +105,12 @@ pub fn main(init: std.process.Init) !void {
     try b.encode(.etc2_rgba, pf.RGBA8U, "alpha_gradient.rgba", gradient, &.{""});
     try b.encode(.eac_r11, pf.R8U, "ziggy.r", ziggy, &.{""});
     try b.encode(.eac_rg11, pf.RG8U, "ziggy.rg", ziggy, &.{""});
+
+    if (markdown) {
+        try b.out.writeAll("\n");
+        try report.print(b.out);
+        try b.out.flush();
+    }
 }
 
 /// Width of the output and quality column, so the ratio lines up after it.
@@ -118,6 +122,7 @@ const Bench = struct {
     out: *std.Io.Writer,
     filters: []const []const u8,
     min_ns: u64,
+    report: *Report,
 
     fn wanted(b: Bench, label: []const u8) bool {
         if (b.filters.len == 0) return true;
@@ -154,6 +159,7 @@ const Bench = struct {
             }
         }.run);
         try b.row("texzel", ours, "", null);
+        const case = try b.report.decode(@tagName(codec), name, ours);
 
         const our_view: View = .{ .pixels = image.asBuffer(), .stride = dimensions.width * @sizeOf(PixelFormat), .layout = comptime layoutOf(PixelFormat) };
 
@@ -185,6 +191,9 @@ const Bench = struct {
                 for (diff.channel_max[0..diff.channels], "rgba"[0..diff.channels]) |m, channel| try detail.print(" {c} {d}", .{ channel, m });
             }
             try b.row(decoder.name, theirs, detail.buffered(), ours / theirs);
+            var max_diff: f64 = 0;
+            for (diff.channel_max[0..diff.channels]) |m| max_diff = @max(max_diff, m);
+            try case.others.append(b.report.arena, .{ .name = decoder.name, .ms = theirs, .max_diff = max_diff });
         }
     }
 
@@ -212,6 +221,7 @@ const Bench = struct {
 
         try b.out.print("{s} {s}\n", .{ @tagName(codec), name });
 
+        const case = try b.report.encode(@tagName(codec), name);
         const Options = codec.blockType().EncodeOptions;
         var texzel_ms: f64 = 0;
         inline for (presets) |preset| {
@@ -231,8 +241,9 @@ const Bench = struct {
 
             var name_buf: [64]u8 = undefined;
             const label_text = if (preset.len == 0) "texzel" else try std.fmt.bufPrint(&name_buf, "texzel {s}", .{preset});
-            var quality_buf: [64]u8 = undefined;
-            try b.row(label_text, ms, try b.qualityText(codec, compressed, source, dimensions, quality, &quality_buf), null);
+            const score = try b.scoreOf(codec, compressed, source, dimensions, quality);
+            try b.row(label_text, ms, score.text, null);
+            try case.entries.append(b.report.arena, .{ .name = try b.report.arena.dupe(u8, label_text), .ms = ms, .score = score, .texzel = true });
         }
 
         for (encodersFor(codec)) |encoder| {
@@ -255,8 +266,9 @@ const Bench = struct {
                 }
             }.run);
 
-            var quality_buf: [64]u8 = undefined;
-            try b.row(encoder.name, ms, try b.qualityText(codec, out.bytes, source, dimensions, quality, &quality_buf), texzel_ms / ms);
+            const score = try b.scoreOf(codec, out.bytes, source, dimensions, quality);
+            try b.row(encoder.name, ms, score.text, texzel_ms / ms);
+            try case.entries.append(b.report.arena, .{ .name = encoder.name, .ms = ms, .score = score, .texzel = false });
         }
     }
 
@@ -268,21 +280,25 @@ const Bench = struct {
         try b.out.flush();
     }
 
-    fn qualityText(b: Bench, comptime codec: Codecs, compressed: []const u8, source: View, dimensions: Dimensions, quality: Quality, buf: []u8) ![]const u8 {
+    /// How close `compressed` decodes to `source`, by the reference decoder.
+    fn scoreOf(b: Bench, comptime codec: Codecs, compressed: []const u8, source: View, dimensions: Dimensions, quality: Quality) !Score {
         const reference = referenceDecoder(codec);
         const decoded = try runDecoder(b.gpa, reference, compressed, dimensions);
         defer b.gpa.free(decoded.backing);
 
         const diff = compare(source, decoded.view, dimensions, quality.channels, quality.transparent_below);
+        const a = b.report.arena;
         if (source.layout.kind == .f16) {
-            // HDR values have no fixed peak, so PSNR doesn't mean much here
-            return std.fmt.bufPrint(buf, "RMSE {d:.5}", .{@sqrt(diff.mse(0, diff.channels))});
-        } else if (diff.channels == 4) {
-            // Color and alpha apart, so one doesn't hide the other
-            return std.fmt.bufPrint(buf, "rgb {f}  a {f}", .{ Psnr{ .mse = diff.mse(0, 3) }, Psnr{ .mse = diff.mse(3, 4) } });
-        } else {
-            return std.fmt.bufPrint(buf, "{f}", .{Psnr{ .mse = diff.mse(0, diff.channels) }});
+            // HDR has no fixed peak for PSNR, so this is RMSE in log2 space
+            const rmse = @sqrt(diff.mse(0, diff.channels));
+            return .{ .text = try std.fmt.allocPrint(a, "RMSE {d:.5}", .{rmse}), .value = -rmse };
         }
+        const all = psnr(diff.mse(0, diff.channels));
+        if (diff.channels == 4) {
+            // Color and alpha apart, so one doesn't hide the other
+            return .{ .text = try std.fmt.allocPrint(a, "rgb {f}  a {f}", .{ Psnr{ .mse = diff.mse(0, 3) }, Psnr{ .mse = diff.mse(3, 4) } }), .value = all };
+        }
+        return .{ .text = try std.fmt.allocPrint(a, "{f}", .{Psnr{ .mse = diff.mse(0, diff.channels) }}), .value = all };
     }
 
     /// Runs `f` until at least `min_ns` has passed and returns the average milliseconds per run.
@@ -455,6 +471,9 @@ fn compare(a: View, b: View, dimensions: Dimensions, channels: usize, transparen
                 var vb = b.value(x, y, ch);
                 if (a.layout.kind == .u16 and b.layout.kind == .u8) va = narrow(va);
                 if (b.layout.kind == .u16 and a.layout.kind == .u8) vb = narrow(vb);
+                // HDR error is relative to brightness, as eyes and BC6 encoders see it
+                if (a.layout.kind == .f16) va = logOf(va);
+                if (b.layout.kind == .f16) vb = logOf(vb);
 
                 const delta = @abs(va - vb);
                 if (delta != 0) diff.differ += 1;
@@ -468,6 +487,15 @@ fn compare(a: View, b: View, dimensions: Dimensions, channels: usize, transparen
         }
     }
     return diff;
+}
+
+/// log2(1 + |v|), keeping the sign.
+fn logOf(v: f64) f64 {
+    return std.math.copysign(@log2(1 + @abs(v)), v);
+}
+
+fn psnr(mse: f64) f64 {
+    return if (mse == 0) std.math.inf(f64) else 10 * std.math.log10(255 * 255 / mse);
 }
 
 const Psnr = struct {
@@ -789,3 +817,173 @@ fn encodersFor(comptime codec: Codecs) []const Encoder {
         else => &.{},
     };
 }
+
+// The report
+
+/// How close an encoder got: its text, and a number where higher is better.
+const Score = struct { text: []const u8, value: f64 };
+
+/// Every result, kept for `--markdown`.
+const Report = struct {
+    arena: std.mem.Allocator,
+    decodes: std.ArrayList(*DecodeCase) = .empty,
+    encodes: std.ArrayList(*EncodeCase) = .empty,
+
+    const DecodeCase = struct {
+        codec: []const u8,
+        image: []const u8,
+        ms: f64,
+        others: std.ArrayList(struct { name: []const u8, ms: f64, max_diff: f64 }) = .empty,
+    };
+
+    const EncodeCase = struct {
+        codec: []const u8,
+        image: []const u8,
+        entries: std.ArrayList(Entry) = .empty,
+    };
+
+    const Entry = struct { name: []const u8, ms: f64, score: Score, texzel: bool };
+
+    fn decode(r: *Report, codec: []const u8, file: []const u8, ms: f64) !*DecodeCase {
+        const case = try r.arena.create(DecodeCase);
+        case.* = .{ .codec = codec, .image = try imageOf(r.arena, file), .ms = ms };
+        try r.decodes.append(r.arena, case);
+        return case;
+    }
+
+    fn encode(r: *Report, codec: []const u8, file: []const u8) !*EncodeCase {
+        const case = try r.arena.create(EncodeCase);
+        case.* = .{ .codec = codec, .image = try imageOf(r.arena, file) };
+        try r.encodes.append(r.arena, case);
+        return case;
+    }
+
+    fn print(r: *Report, w: *std.Io.Writer) !void {
+        if (r.decodes.items.len > 0) {
+            try w.writeAll("| Decode | Image | texzel | Against | Output |\n|---|---|---|---|---|\n");
+            for (r.decodes.items) |case| {
+                // The fastest time is bold, whoever's it is
+                var fastest = case.ms;
+                for (case.others.items) |o| fastest = @min(fastest, o.ms);
+                try w.print("| {f} | {s} | {f} | ", .{ Name{ .codec = case.codec }, case.image, Ms{ .ms = case.ms, .bold = case.ms == fastest } });
+                var worst: f64 = 0;
+                for (case.others.items, 0..) |o, n| {
+                    if (n > 0) try w.writeAll("<br>");
+                    try w.print("{s}: {f}, {f}", .{ o.name, Ms{ .ms = o.ms, .bold = o.ms == fastest }, Speed{ .ours = case.ms, .theirs = o.ms } });
+                    worst = @max(worst, o.max_diff);
+                }
+                if (worst == 0) try w.writeAll(" | identical |\n") else try w.print(" | within {d} |\n", .{worst});
+            }
+        }
+        if (r.encodes.items.len > 0) {
+            try w.writeAll("\n| Encode | Image | texzel | Time | Quality | Speed rank | Quality rank | Faster and as good |\n|---|---|---|---|---|---|---|---|\n");
+            for (r.encodes.items) |case| for (case.entries.items) |ours| {
+                if (!ours.texzel) continue;
+                var faster: usize = 1;
+                var better: usize = 1;
+                var field: usize = 1;
+                var beaten: std.ArrayList(u8) = .empty;
+                for (case.entries.items) |o| {
+                    if (o.texzel) continue;
+                    field += 1;
+                    if (o.ms < ours.ms) faster += 1;
+                    if (o.score.value > ours.score.value) better += 1;
+                    if (o.ms < ours.ms and o.score.value >= ours.score.value) {
+                        if (beaten.items.len > 0) try beaten.appendSlice(r.arena, ", ");
+                        try beaten.appendSlice(r.arena, o.name);
+                    }
+                }
+                try w.print("| {f} | {s} | {s} | {f} | {s} | {d} of {d} | {d} of {d} | {s} |\n", .{
+                    Name{ .codec = case.codec }, case.image,
+                    setting(ours.name),          Ms{ .ms = ours.ms },
+                    ours.score.text,             faster,
+                    field,                       better,
+                    field,                       if (field == 1) "nothing to compare" else if (beaten.items.len == 0) "nothing" else beaten.items,
+                });
+            };
+
+            try w.writeAll("\n| Encode | Image | Encoder | Time | Quality |\n|---|---|---|---|---|\n");
+            for (r.encodes.items) |case| {
+                // Fastest first, so quality bought with time reads down the table
+                std.mem.sort(Entry, case.entries.items, {}, struct {
+                    fn lessThan(_: void, a: Entry, b: Entry) bool {
+                        return a.ms < b.ms;
+                    }
+                }.lessThan);
+                // The fastest and the best are bold, whoever's they are, when there's more than one
+                var best = -std.math.inf(f64);
+                for (case.entries.items) |e| best = @max(best, e.score.value);
+                const rivals = case.entries.items.len > 1;
+                for (case.entries.items, 0..) |e, n| {
+                    if (n == 0) try w.print("| {f} | {s} ", .{ Name{ .codec = case.codec }, case.image }) else try w.writeAll("| | ");
+                    const em = if (e.texzel) "*" else "";
+                    const top = if (rivals and e.score.value == best) "**" else "";
+                    try w.print("| {s}{s}{s} | {f} | {s}{s}{s} |\n", .{
+                        em, e.name, em, Ms{ .ms = e.ms, .bold = rivals and n == 0 }, top, e.score.text, top,
+                    });
+                }
+            }
+        }
+    }
+};
+
+/// The image a resource is of, and its variant: `night.bc6s` is `night, signed`.
+fn imageOf(arena: std.mem.Allocator, file: []const u8) ![]const u8 {
+    const variants = [_][2][]const u8{ .{ ".bc1a", ", with alpha" }, .{ ".bc6u", ", unsigned" }, .{ ".bc6s", ", signed" } };
+    const dot = std.mem.indexOfScalar(u8, file, '.') orelse return file;
+    for (variants) |v| if (std.mem.eql(u8, file[dot..], v[0])) {
+        return std.mem.concat(arena, u8, &.{ file[0..dot], v[1] });
+    };
+    return file[0..dot];
+}
+
+/// A texzel row's preset, or "default".
+fn setting(name: []const u8) []const u8 {
+    return if (std.mem.startsWith(u8, name, "texzel ")) name["texzel ".len..] else "default";
+}
+
+/// A codec as people write it: `etc2_rgba` is ETC2 RGBA8, `astc_hdr_6x6` is ASTC HDR 6x6.
+const Name = struct {
+    codec: []const u8,
+
+    pub fn format(n: Name, w: *std.Io.Writer) std.Io.Writer.Error!void {
+        const known = [_][2][]const u8{ .{ "etc2_rgb", "ETC2 RGB" }, .{ "etc2_rgba1", "ETC2 RGBA1" }, .{ "etc2_rgba", "ETC2 RGBA8" }, .{ "eac_r11", "EAC R11" }, .{ "eac_rg11", "EAC RG11" } };
+        for (known) |k| if (std.mem.eql(u8, n.codec, k[0])) return w.writeAll(k[1]);
+        var it = std.mem.splitScalar(u8, n.codec, '_');
+        var first = true;
+        while (it.next()) |part| {
+            if (!first) try w.writeByte(' ');
+            first = false;
+            // Block sizes stay lower case, like 6x6
+            if (std.mem.indexOfScalar(u8, part, 'x') != null and std.ascii.isDigit(part[0])) {
+                try w.writeAll(part);
+            } else for (part) |ch| try w.writeByte(std.ascii.toUpper(ch));
+        }
+    }
+};
+
+/// Milliseconds to two or three significant figures.
+const Ms = struct {
+    ms: f64,
+    bold: bool = false,
+
+    pub fn format(m: Ms, w: *std.Io.Writer) std.Io.Writer.Error!void {
+        const b = if (m.bold) "**" else "";
+        try w.writeAll(b);
+        if (m.ms >= 100) try w.print("{d:.0} ms", .{m.ms}) else if (m.ms >= 10) try w.print("{d:.1} ms", .{m.ms}) else if (m.ms >= 1) try w.print("{d:.2} ms", .{m.ms}) else try w.print("{d:.3} ms", .{m.ms});
+        try w.writeAll(b);
+    }
+};
+
+/// How texzel's time compares, said the way round that's over 1.
+const Speed = struct {
+    ours: f64,
+    theirs: f64,
+
+    pub fn format(s: Speed, w: *std.Io.Writer) std.Io.Writer.Error!void {
+        const r = s.theirs / s.ours;
+        if (r >= 1.05) return w.print("texzel {d:.2}x faster", .{r});
+        if (r > 1.0 / 1.05) return w.writeAll("about the same");
+        return w.print("texzel {d:.2}x slower", .{1 / r});
+    }
+};

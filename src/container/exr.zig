@@ -1,21 +1,14 @@
-//! OpenEXR scanline files, uncompressed, RLE, ZIPS or ZIP. Writes RGB(A) halves or floats; reads those,
-//! uint, and Y as gray. Anything else is `error.UnsupportedFormat`.
+//! OpenEXR scanline files, uncompressed, RLE, ZIPS or ZIP. Writes RGB(A) halves or floats.
+//! Reads those, uint, and Y as gray.
 
 const std = @import("std");
+const container = @import("../container.zig");
+const Error = container.Error;
+const ReadOptions = container.ReadOptions;
 const flate = std.compress.flate;
 
 const RawImageData = @import("../core/raw_image_data.zig").RawImageData;
 const conversion = @import("../core/conversion.zig");
-
-pub const Error = error{
-    OutOfMemory,
-    /// Not an EXR file, or one that's cut short or doesn't add up
-    InvalidImage,
-    /// Wider or taller than `ReadOptions.max_side`
-    TooBig,
-    /// An EXR file using something not read here
-    UnsupportedFormat,
-};
 
 /// What every EXR file starts with.
 pub const magic = [4]u8{ 0x76, 0x2f, 0x31, 0x01 };
@@ -40,11 +33,6 @@ pub const WriteOptions = struct {
     /// Full 32 bit floats instead of halves, which clamp to ±65504
     float: bool = false,
     compression: Compression = .zip,
-};
-
-pub const ReadOptions = struct {
-    /// Bigger files are refused before decoding, so a bad one can't ask for gigabytes
-    max_side: u32 = 16384,
 };
 
 /// Pixels on their way in and out.
@@ -391,7 +379,7 @@ fn unpredict(shuffled: []u8, raw: []u8) void {
     for (raw, 0..) |*byte, i| byte.* = shuffled[if (i % 2 == 0) i / 2 else half + i / 2];
 }
 
-/// Runs of 3 to 128 are length - 1 then the byte; other bytes, up to 127, are minus their count then them.
+/// Runs of 3 to 128 are length - 1 then the byte. Up to 127 others are minus their count, then them.
 fn rle(w: *std.Io.Writer, data: []const u8) std.Io.Writer.Error!void {
     var i: usize = 0;
     while (i < data.len) {

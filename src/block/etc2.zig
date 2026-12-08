@@ -130,7 +130,7 @@ test "etc2 t mode" {
 }
 
 test "etc2 h mode" {
-    // Colors (2, 9, C) and (8, 1, 6); the first is smaller, so distance index 0b110, distance 41
+    // Colors (2, 9, C) and (8, 1, 6). The first is smaller, so distance index 0b110, distance 41
     const bits: u64 = 0x94FA40B7_CCCCAAAA;
     try std.testing.expectEqual(etc.Mode.h, etc.modeOf(bits, .etc2));
     const rows = [4][4]u8{ .{ 75, 194, 245, 255 }, .{ 0, 112, 163, 255 }, .{ 177, 58, 143, 255 }, .{ 95, 0, 61, 255 } };

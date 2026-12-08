@@ -25,17 +25,25 @@ Early days: the API may change. Please open an issue if a texture decodes wrong.
 
 ## Files
 
-- `readFile` and `writeFile` handle single image files, converting pixels as needed.
+- `readTexture` reads any file below whole, as a `core.Texture`. `readFile` reads one as pixels, and `writeFile` writes single images. `ReadOptions` caps sizes, so a bad file can't ask for gigabytes.
 - PNG: every color type and bit depth, interlaced or not, with transparency. Writes 8 bit gray, RGB or RGBA.
 - BMP: 1 to 32 bit, palettes, RLE4 and RLE8, bitfield masks. Writes 24 bit, or 32 with alpha.
 - TGA: true color, gray and color mapped, raw or RLE. Writes 24 bit, or 32 with alpha, RLE by default.
 - EXR: scanline files, uncompressed, RLE, ZIPS or ZIP, half or float. Not PIZ, PXR24, B44, DWA, tiled, deep or multipart.
-- `container.dds` reads and writes DDS: DX10 and legacy headers, arrays, cubemaps, 3D textures and mips. `Format.codec` gives each format's codec.
-- `container.ktx2` reads and writes KTX2 the same way, in any format texzel decodes, including ETC, EAC and ASTC. Reads zstd and zlib supercompression, writes zlib. Not Basis Universal. `Format.fromDxgi` and `toDxgi` map between the two.
+- `container.dds`: DDS with DX10 and legacy headers, arrays, cubemaps, 3D textures and mips.
+- `container.ktx2`: KTX2 the same way, including ETC, EAC and ASTC. Reads zstd and zlib supercompression, writes zlib. Not Basis Universal.
+
+## Textures
+
+A `core.Texture` is a `core.Shape` (format, size, mips, layers, cube faces, depth, alpha mode) and its bytes. DDS and KTX2 both read and write one, so either converts to the other.
+
+`core.Format` lists every format texzel can size, with its layout, codec, and Vulkan and DXGI numbers. `decodeSurface` and `encodeSurface` convert one surface of any of them to pixels and back.
 
 ## Mips
 
-`core.mips.generate` makes the levels below an image, down to 1 x 1, in any pixel format: averaged in float over the area each texel covers, so odd sizes work, in linear light for sRGB images (`.srgb = true`), colour weighted by alpha so clear texels don't darken edges, and clear texels given their neighbours' colour so bilinear sampling doesn't either. `core.mips.bleed` does that last part to an image of your own.
+`regenerateMips` remakes a texture's lower levels in its own format. Each cube face and layer gets its own chain, and volumes shrink in depth too. `decodeTexture` and `encodeTexture` convert every surface to `Images` and back, and `generateMips` works on those.
+
+`core.mips.generate` makes the levels below one image or volume in any pixel format. It averages in float, in linear light for sRGB, weights colour by alpha, and bleeds colour into clear texels so filtering doesn't darken edges. `core.mips.bleed` does the last part on its own.
 
 ## Usage
 

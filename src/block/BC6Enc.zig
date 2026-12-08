@@ -56,6 +56,11 @@ max_span_idx: usize,
 mode: usize,
 epb: u32,
 qbounds: [8]i32,
+/// Partitions with their PCA bounds, the same for every 2-partition mode, so ranked once
+part_list: ?[32]i32,
+/// Each partition's endpoints, the same in every mode. `segmented` marks those found.
+part_ep: [32][16]f32,
+segmented: u32,
 
 pub fn createEncoder(raw_texels: [BC6Block.texel_count]BC6Block.TexelFormat, options: Settings) BC6Enc {
     var encoder = BC6Enc{
@@ -69,6 +74,9 @@ pub fn createEncoder(raw_texels: [BC6Block.texel_count]BC6Block.TexelFormat, opt
         .mode = 0,
         .epb = 0,
         .qbounds = @splat(0),
+        .part_list = null,
+        .part_ep = undefined,
+        .segmented = 0,
     };
 
     for (0..BC6Block.texel_height) |y| {
@@ -263,17 +271,21 @@ fn encCode1p(encoder: *BC6Enc, qep: *[24]i32, qblock: *[2]u32, mode: usize) void
 }
 
 fn enc2p(encoder: *BC6Enc) void {
-    var full_stats: [15]f32 = @splat(0.0);
-    common.computeStatsMasked(&full_stats, &encoder.block, 0xFFFFFFFF, 3);
+    if (encoder.part_list == null) {
+        var full_stats: [15]f32 = @splat(0.0);
+        common.computeStatsMasked(&full_stats, &encoder.block, 0xFFFFFFFF, 3);
 
-    var part_list: [32]i32 = @splat(0);
-    for (0..32) |part| {
-        const mask = common.getPatternMask(@intCast(part), 0);
-        const bound12 = common.blockPcaBoundSplit(&encoder.block, mask, &full_stats, 3);
-        const bound: i32 = @intFromFloat(bound12);
-        part_list[part] = @as(i32, @intCast(part)) + bound * 64;
+        var list: [32]i32 = undefined;
+        for (0..32) |part| {
+            const mask = common.getPatternMask(@intCast(part), 0);
+            const bound12 = common.blockPcaBoundSplit(&encoder.block, mask, &full_stats, 3);
+            const bound: i32 = @intFromFloat(bound12);
+            list[part] = @as(i32, @intCast(part)) + bound * 64;
+        }
+        encoder.part_list = list;
     }
 
+    var part_list = encoder.part_list.?;
     common.partialSortList(&part_list, 32, encoder.settings.fast_skip_threshold);
     encoder.enc2pList(&part_list, encoder.settings.fast_skip_threshold);
 }
@@ -373,11 +385,18 @@ fn enc2pPartFast(encoder: *BC6Enc, qep: *[24]i32, qblock: *[2]u32, part_id: i32)
     const pairs: u32 = 2;
     const channels: u32 = 3;
 
-    var ep: [24]f32 = @splat(0.0);
-    for (0..pairs) |j| {
-        const mask = common.getPatternMask(part_id, @intCast(j));
-        common.blockSegmentCore(ep[j * 8 ..], &encoder.block, mask, channels);
+    const bit = @as(u32, 1) << @intCast(part_id);
+    if (encoder.segmented & bit == 0) {
+        var found: [16]f32 = @splat(0.0);
+        for (0..pairs) |j| {
+            const mask = common.getPatternMask(part_id, @intCast(j));
+            common.blockSegmentCore(found[j * 8 ..], &encoder.block, mask, channels);
+        }
+        encoder.part_ep[@intCast(part_id)] = found;
+        encoder.segmented |= bit;
     }
+    var ep: [24]f32 = @splat(0.0);
+    ep[0..16].* = encoder.part_ep[@intCast(part_id)];
 
     encoder.epQuantDequantBC6(qep, &ep, pairs);
 
