@@ -21,12 +21,15 @@ pub fn main(init: std.process.Init) !void {
     var min_ms: u64 = 300;
     var markdown = false;
     var threaded = false;
+    var threads_only = false;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     for (args[1..]) |arg| {
         if (std.mem.eql(u8, arg, "--markdown")) {
             markdown = true;
         } else if (std.mem.eql(u8, arg, "--threaded")) {
             threaded = true;
+        } else if (std.mem.eql(u8, arg, "--threads")) {
+            threads_only = true;
         } else if (std.mem.startsWith(u8, arg, "--min-ms=")) {
             min_ms = try std.fmt.parseInt(u64, arg["--min-ms=".len..], 10);
         } else {
@@ -48,67 +51,71 @@ pub fn main(init: std.process.Init) !void {
         .report = &report,
     };
 
-    try b.out.print("Times are per image, each side writing into an output it reuses. The ratio is texzel's time\n", .{});
-    try b.out.print("over theirs, so lower is better for texzel.\n", .{});
-    try b.out.print("Encode ratios are against the first texzel row.\n", .{});
+    if (threads_only) {
+        try b.threads();
+    } else {
+        try b.out.print("Times are per image, each side writing into an output it reuses. The ratio is texzel's time\n", .{});
+        try b.out.print("over theirs, so lower is better for texzel.\n", .{});
+        try b.out.print("Encode ratios are against the first texzel row.\n", .{});
 
-    try b.out.print("\n{s:<34}{s:>10}  {s:<" ++ detail_width ++ "}{s:>8}\n", .{ "decode", "ms", "output vs texzel", "ratio" });
-    try b.decode(.bc1, pf.RGBA8U, "ziggy.bc1", ziggy, .{});
-    try b.decode(.bc1, pf.RGBA8U, "zero.bc1", zero, .{});
-    try b.decode(.bc1, pf.RGBA8U, "ziggy.bc1a", ziggy, .{});
-    try b.decode(.bc2, pf.RGBA8U, "ziggy.bc2", ziggy, .{});
-    try b.decode(.bc2, pf.RGBA8U, "alpha_gradient.bc2", gradient, .{});
-    try b.decode(.bc3, pf.RGBA8U, "ziggy.bc3", ziggy, .{});
-    try b.decode(.bc3, pf.RGBA8U, "alpha_gradient.bc3", gradient, .{});
-    try b.decode(.bc4, pf.R8U, "ziggy.bc4", ziggy, .{});
-    try b.decode(.bc5, pf.RG8U, "ziggy.bc5", ziggy, .{});
-    try b.decode(.bc6, pf.RGBA16F, "night.bc6u", night, .{ .is_signed = false });
-    try b.decode(.bc6, pf.RGBA16F, "night.bc6s", night, .{ .is_signed = true });
-    try b.decode(.bc7, pf.RGBA8U, "ziggy.bc7", ziggy, .{});
-    try b.decode(.bc7, pf.RGBA8U, "alpha_gradient.bc7", gradient, .{});
-    try b.decode(.etc1, pf.RGBA8U, "ziggy.etc1", ziggy, .{});
-    try b.decode(.etc1, pf.RGBA8U, "night.etc1", night, .{});
-    try b.decode(.etc2_rgb, pf.RGBA8U, "ziggy.etc2", ziggy, .{});
-    try b.decode(.etc2_rgb, pf.RGBA8U, "night.etc2", night, .{});
-    try b.decode(.etc2_rgba1, pf.RGBA8U, "ziggy.etc2a1", ziggy, .{});
-    try b.decode(.etc2_rgba, pf.RGBA8U, "ziggy.etc2a8", ziggy, .{});
-    try b.decode(.etc2_rgba, pf.RGBA8U, "alpha_gradient.etc2a8", gradient, .{});
-    try b.decode(.eac_r11, pf.R16U, "ziggy.eacr", ziggy, .{});
-    try b.decode(.eac_rg11, pf.RG16U, "ziggy.eacrg", ziggy, .{});
-    try b.decode(.astc_4x4, pf.RGBA8U, "ziggy.astc4x4", ziggy, .{});
-    try b.decode(.astc_6x5, pf.RGBA8U, "ziggy.astc6x5", ziggy, .{});
-    try b.decode(.astc_8x8, pf.RGBA8U, "ziggy.astc8x8", ziggy, .{});
-    try b.decode(.astc_12x12, pf.RGBA8U, "ziggy.astc12x12", ziggy, .{});
-    try b.decode(.astc_6x6, pf.RGBA8U, "night.astc6x6", night, .{});
-    try b.decode(.astc_5x4, pf.RGBA8U, "alpha_gradient.astc5x4", gradient, .{});
-    try b.decode(.astc_10x8, pf.RGBA8U, "alpha_gradient.astc10x8", gradient, .{});
-    try b.decode(.astc_hdr_4x4, pf.RGBA16F, "night.astchdr4x4", night, .{});
-    try b.decode(.astc_hdr_6x6, pf.RGBA16F, "night.astchdr6x6", night, .{});
-    try b.decode(.astc_hdr_12x12, pf.RGBA16F, "night.astchdr12x12", night, .{});
-    try b.decode(.astc_hdr_6x6, pf.RGBA16F, "alpha_gradient.astchdr6x6", gradient, .{});
+        try b.out.print("\n{s:<34}{s:>10}  {s:<" ++ detail_width ++ "}{s:>8}\n", .{ "decode", "ms", "output vs texzel", "ratio" });
+        try b.decode(.bc1, pf.RGBA8U, "ziggy.bc1", ziggy, .{});
+        try b.decode(.bc1, pf.RGBA8U, "zero.bc1", zero, .{});
+        try b.decode(.bc1, pf.RGBA8U, "ziggy.bc1a", ziggy, .{});
+        try b.decode(.bc2, pf.RGBA8U, "ziggy.bc2", ziggy, .{});
+        try b.decode(.bc2, pf.RGBA8U, "alpha_gradient.bc2", gradient, .{});
+        try b.decode(.bc3, pf.RGBA8U, "ziggy.bc3", ziggy, .{});
+        try b.decode(.bc3, pf.RGBA8U, "alpha_gradient.bc3", gradient, .{});
+        try b.decode(.bc4, pf.R8U, "ziggy.bc4", ziggy, .{});
+        try b.decode(.bc5, pf.RG8U, "ziggy.bc5", ziggy, .{});
+        try b.decode(.bc6, pf.RGBA16F, "night.bc6u", night, .{ .is_signed = false });
+        try b.decode(.bc6, pf.RGBA16F, "night.bc6s", night, .{ .is_signed = true });
+        try b.decode(.bc7, pf.RGBA8U, "ziggy.bc7", ziggy, .{});
+        try b.decode(.bc7, pf.RGBA8U, "alpha_gradient.bc7", gradient, .{});
+        try b.decode(.etc1, pf.RGBA8U, "ziggy.etc1", ziggy, .{});
+        try b.decode(.etc1, pf.RGBA8U, "night.etc1", night, .{});
+        try b.decode(.etc2_rgb, pf.RGBA8U, "ziggy.etc2", ziggy, .{});
+        try b.decode(.etc2_rgb, pf.RGBA8U, "night.etc2", night, .{});
+        try b.decode(.etc2_rgba1, pf.RGBA8U, "ziggy.etc2a1", ziggy, .{});
+        try b.decode(.etc2_rgba, pf.RGBA8U, "ziggy.etc2a8", ziggy, .{});
+        try b.decode(.etc2_rgba, pf.RGBA8U, "alpha_gradient.etc2a8", gradient, .{});
+        try b.decode(.eac_r11, pf.R16U, "ziggy.eacr", ziggy, .{});
+        try b.decode(.eac_rg11, pf.RG16U, "ziggy.eacrg", ziggy, .{});
+        try b.decode(.astc_4x4, pf.RGBA8U, "ziggy.astc4x4", ziggy, .{});
+        try b.decode(.astc_6x5, pf.RGBA8U, "ziggy.astc6x5", ziggy, .{});
+        try b.decode(.astc_8x8, pf.RGBA8U, "ziggy.astc8x8", ziggy, .{});
+        try b.decode(.astc_12x12, pf.RGBA8U, "ziggy.astc12x12", ziggy, .{});
+        try b.decode(.astc_6x6, pf.RGBA8U, "night.astc6x6", night, .{});
+        try b.decode(.astc_5x4, pf.RGBA8U, "alpha_gradient.astc5x4", gradient, .{});
+        try b.decode(.astc_10x8, pf.RGBA8U, "alpha_gradient.astc10x8", gradient, .{});
+        try b.decode(.astc_hdr_4x4, pf.RGBA16F, "night.astchdr4x4", night, .{});
+        try b.decode(.astc_hdr_6x6, pf.RGBA16F, "night.astchdr6x6", night, .{});
+        try b.decode(.astc_hdr_12x12, pf.RGBA16F, "night.astchdr12x12", night, .{});
+        try b.decode(.astc_hdr_6x6, pf.RGBA16F, "alpha_gradient.astchdr6x6", gradient, .{});
 
-    try b.out.print("\n{s:<34}{s:>10}  {s:<" ++ detail_width ++ "}{s:>8}\n", .{ "encode", "ms", "quality, decoded by bcdec/etcdec", "ratio" });
-    try b.encode(.bc1, pf.RGBA8U, "ziggy.rgba", ziggy, &.{""});
-    try b.encode(.bc1, pf.RGBA8U, "night.rgba", night, &.{""});
-    try b.encode(.bc2, pf.RGBA8U, "ziggy.rgba", ziggy, &.{""});
-    try b.encode(.bc2, pf.RGBA8U, "alpha_gradient.rgba", gradient, &.{""});
-    try b.encode(.bc3, pf.RGBA8U, "ziggy.rgba", ziggy, &.{""});
-    try b.encode(.bc3, pf.RGBA8U, "alpha_gradient.rgba", gradient, &.{""});
-    try b.encode(.bc4, pf.R8U, "ziggy.r", ziggy, &.{""});
-    try b.encode(.bc5, pf.RG8U, "ziggy.rg", ziggy, &.{""});
-    try b.encode(.bc6, pf.RGBA16F, "night.rgba16f", night, &.{ "fast", "basic", "slow" });
-    try b.encode(.bc7, pf.RGBA8U, "night.rgba", night, &.{ "opaque_fast", "opaque_basic", "opaque_slow" });
-    try b.encode(.bc7, pf.RGBA8U, "ziggy.rgba", ziggy, &.{ "alpha_fast", "alpha_basic", "alpha_slow" });
-    try b.encode(.bc7, pf.RGBA8U, "alpha_gradient.rgba", gradient, &.{ "alpha_fast", "alpha_basic", "alpha_slow" });
-    try b.encode(.etc1, pf.RGBA8U, "ziggy.rgba", ziggy, &.{""});
-    try b.encode(.etc1, pf.RGBA8U, "night.rgba", night, &.{""});
-    try b.encode(.etc2_rgb, pf.RGBA8U, "ziggy.rgba", ziggy, &.{""});
-    try b.encode(.etc2_rgb, pf.RGBA8U, "night.rgba", night, &.{""});
-    try b.encode(.etc2_rgba1, pf.RGBA8U, "ziggy.rgba", ziggy, &.{""});
-    try b.encode(.etc2_rgba, pf.RGBA8U, "ziggy.rgba", ziggy, &.{""});
-    try b.encode(.etc2_rgba, pf.RGBA8U, "alpha_gradient.rgba", gradient, &.{""});
-    try b.encode(.eac_r11, pf.R8U, "ziggy.r", ziggy, &.{""});
-    try b.encode(.eac_rg11, pf.RG8U, "ziggy.rg", ziggy, &.{""});
+        try b.out.print("\n{s:<34}{s:>10}  {s:<" ++ detail_width ++ "}{s:>8}\n", .{ "encode", "ms", "quality, decoded by bcdec/etcdec", "ratio" });
+        try b.encode(.bc1, pf.RGBA8U, "ziggy.rgba", ziggy, &.{""});
+        try b.encode(.bc1, pf.RGBA8U, "night.rgba", night, &.{""});
+        try b.encode(.bc2, pf.RGBA8U, "ziggy.rgba", ziggy, &.{""});
+        try b.encode(.bc2, pf.RGBA8U, "alpha_gradient.rgba", gradient, &.{""});
+        try b.encode(.bc3, pf.RGBA8U, "ziggy.rgba", ziggy, &.{""});
+        try b.encode(.bc3, pf.RGBA8U, "alpha_gradient.rgba", gradient, &.{""});
+        try b.encode(.bc4, pf.R8U, "ziggy.r", ziggy, &.{""});
+        try b.encode(.bc5, pf.RG8U, "ziggy.rg", ziggy, &.{""});
+        try b.encode(.bc6, pf.RGBA16F, "night.rgba16f", night, &.{ "fast", "basic", "slow" });
+        try b.encode(.bc7, pf.RGBA8U, "night.rgba", night, &.{ "opaque_fast", "opaque_basic", "opaque_slow" });
+        try b.encode(.bc7, pf.RGBA8U, "ziggy.rgba", ziggy, &.{ "alpha_fast", "alpha_basic", "alpha_slow" });
+        try b.encode(.bc7, pf.RGBA8U, "alpha_gradient.rgba", gradient, &.{ "alpha_fast", "alpha_basic", "alpha_slow" });
+        try b.encode(.etc1, pf.RGBA8U, "ziggy.rgba", ziggy, &.{""});
+        try b.encode(.etc1, pf.RGBA8U, "night.rgba", night, &.{""});
+        try b.encode(.etc2_rgb, pf.RGBA8U, "ziggy.rgba", ziggy, &.{""});
+        try b.encode(.etc2_rgb, pf.RGBA8U, "night.rgba", night, &.{""});
+        try b.encode(.etc2_rgba1, pf.RGBA8U, "ziggy.rgba", ziggy, &.{""});
+        try b.encode(.etc2_rgba, pf.RGBA8U, "ziggy.rgba", ziggy, &.{""});
+        try b.encode(.etc2_rgba, pf.RGBA8U, "alpha_gradient.rgba", gradient, &.{""});
+        try b.encode(.eac_r11, pf.R8U, "ziggy.r", ziggy, &.{""});
+        try b.encode(.eac_rg11, pf.RG8U, "ziggy.rg", ziggy, &.{""});
+    }
 
     if (markdown) {
         try b.out.writeAll("\n");
@@ -123,7 +130,7 @@ const detail_width = "48";
 const Bench = struct {
     gpa: std.mem.Allocator,
     io: std.Io,
-    /// Spreads texzel's encoding over threads, to see what that gains
+    /// Spreads texzel's decoding and encoding over threads, to see what that gains
     threaded: ?std.Io,
     out: *std.Io.Writer,
     filters: []const []const u8,
@@ -158,10 +165,10 @@ const Bench = struct {
         const image = try texzel.newRawImage(b.gpa, PixelFormat, dimensions);
         defer image.deinit();
 
-        const Ctx = struct { data: []const u8, dimensions: Dimensions, options: codec.blockType().DecodeOptions, pixels: []PixelFormat };
-        const ours = try b.time(Ctx{ .data = data, .dimensions = dimensions, .options = options, .pixels = image.data }, struct {
+        const Ctx = struct { data: []const u8, dimensions: Dimensions, options: codec.blockType().DecodeOptions, pixels: []PixelFormat, io: ?std.Io };
+        const ours = try b.time(Ctx{ .data = data, .dimensions = dimensions, .options = options, .pixels = image.data, .io = b.threaded }, struct {
             fn run(ctx: Ctx) !void {
-                try texzel.block.helpers.decodeInto(codec.blockType(), PixelFormat, ctx.dimensions, ctx.data, ctx.options, ctx.pixels);
+                try texzel.block.helpers.decodeInto(codec.blockType(), PixelFormat, ctx.dimensions, ctx.data, ctx.options, ctx.pixels, ctx.io);
             }
         }.run);
         try b.row("texzel", ours, "", null);
@@ -324,6 +331,95 @@ const Bench = struct {
             elapsed = @intCast(@max(0, start.untilNow(b.io, .awake).toNanoseconds()));
         }
         return @as(f64, @floatFromInt(elapsed)) / @as(f64, @floatFromInt(runs)) / std.time.ns_per_ms;
+    }
+
+    /// texzel alone, on one thread and on every one, as images grow.
+    fn threads(b: Bench) !void {
+        try b.out.print("texzel on one thread and on all, as images grow\n\n{s:<34}{s:>10}{s:>10}{s:>8}\n", .{ "", "1 thread", "all", "gain" });
+        const decode_sizes = [_]u32{ 256, 1024, 4096 };
+        try b.threadDecode(.bc1, pf.RGBA8U, "ziggy.bc1", ziggy, &decode_sizes);
+        try b.threadDecode(.bc7, pf.RGBA8U, "ziggy.bc7", ziggy, &decode_sizes);
+        try b.threadDecode(.bc6, pf.RGBA16F, "night.bc6u", night, &decode_sizes);
+        try b.threadDecode(.astc_4x4, pf.RGBA8U, "ziggy.astc4x4", ziggy, &decode_sizes);
+        try b.threadDecode(.astc_hdr_4x4, pf.RGBA16F, "night.astchdr4x4", night, &decode_sizes);
+        const encode_sizes = [_]u32{ 256, 512, 1024, 2048 };
+        try b.threadEncode(.bc1, pf.RGBA8U, "ziggy.rgba", ziggy, "", &encode_sizes);
+        try b.threadEncode(.bc6, pf.RGBA16F, "night.rgba16f", night, "basic", &encode_sizes);
+        try b.threadEncode(.bc7, pf.RGBA8U, "ziggy.rgba", ziggy, "alpha_fast", &encode_sizes);
+        try b.threadEncode(.etc2_rgb, pf.RGBA8U, "night.rgba", night, "", &encode_sizes);
+    }
+
+    fn threadDecode(b: Bench, comptime codec: Codecs, comptime PixelFormat: type, name: []const u8, dimensions: Dimensions, sizes: []const u32) !void {
+        const label = "decode " ++ @tagName(codec);
+        if (!b.wanted(label)) return;
+        const Block = codec.blockType();
+        const data = try b.readResource(name);
+        defer b.gpa.free(data);
+        const from = std.mem.bytesAsSlice(Block, data[0..texzel.block.helpers.compressedSize(Block, dimensions)]);
+        const from_w = dimensions.width / Block.texel_width;
+        const from_h = dimensions.height / Block.texel_height;
+        for (sizes) |size| {
+            // The file's blocks repeated to fill the size
+            const w = size / Block.texel_width;
+            const h = size / Block.texel_height;
+            const blocks = try b.gpa.alloc(Block, w * h);
+            defer b.gpa.free(blocks);
+            for (0..h) |y| for (0..w) |x| {
+                blocks[y * w + x] = from[(y % from_h) * from_w + x % from_w];
+            };
+            const pixels = try b.gpa.alloc(PixelFormat, @as(usize, size) * size);
+            defer b.gpa.free(pixels);
+
+            const Ctx = struct { data: []const u8, size: u32, pixels: []PixelFormat, io: ?std.Io };
+            const run = struct {
+                fn run(ctx: Ctx) !void {
+                    try texzel.block.helpers.decodeInto(Block, PixelFormat, .{ .width = ctx.size, .height = ctx.size }, ctx.data, .{}, ctx.pixels, ctx.io);
+                }
+            }.run;
+            const bytes = std.mem.sliceAsBytes(blocks);
+            const one = try b.time(Ctx{ .data = bytes, .size = size, .pixels = pixels, .io = null }, run);
+            const all = try b.time(Ctx{ .data = bytes, .size = size, .pixels = pixels, .io = b.io }, run);
+            try b.threadRow("decode", @tagName(codec), "", size, one, all);
+        }
+    }
+
+    fn threadEncode(b: Bench, comptime codec: Codecs, comptime PixelFormat: type, name: []const u8, dimensions: Dimensions, comptime preset: []const u8, sizes: []const u32) !void {
+        const label = "encode " ++ @tagName(codec);
+        if (!b.wanted(label)) return;
+        const Block = codec.blockType();
+        const Options = Block.EncodeOptions;
+        const options: Options = if (preset.len == 0) .{} else @field(Options, preset);
+        const data = try b.readResource(name);
+        defer b.gpa.free(data);
+        const from = std.mem.bytesAsSlice(PixelFormat, data[0 .. dimensions.size() * @sizeOf(PixelFormat)]);
+        for (sizes) |size| {
+            // The file's pixels repeated to fill the size
+            const image = try texzel.newRawImage(b.gpa, PixelFormat, .{ .width = size, .height = size });
+            defer image.deinit();
+            for (0..size) |y| for (0..size) |x| {
+                image.data[y * size + x] = from[(y % dimensions.height) * dimensions.width + x % dimensions.width];
+            };
+            const compressed = try b.gpa.alloc(u8, texzel.block.helpers.compressedSize(Block, image.dimensions));
+            defer b.gpa.free(compressed);
+
+            const Ctx = struct { image: *const texzel.core.RawImageData(PixelFormat), options: Options, compressed: []u8, io: ?std.Io };
+            const run = struct {
+                fn run(ctx: Ctx) !void {
+                    try texzel.block.helpers.encodeInto(Block, PixelFormat, ctx.image, ctx.options, ctx.compressed, ctx.io);
+                }
+            }.run;
+            const one = try b.time(Ctx{ .image = image, .options = options, .compressed = compressed, .io = null }, run);
+            const all = try b.time(Ctx{ .image = image, .options = options, .compressed = compressed, .io = b.io }, run);
+            try b.threadRow("encode", @tagName(codec), preset, size, one, all);
+        }
+    }
+
+    fn threadRow(b: Bench, op: []const u8, codec: []const u8, preset: []const u8, size: u32, one: f64, all: f64) !void {
+        var buf: [64]u8 = undefined;
+        const label = try std.fmt.bufPrint(&buf, "{s} {s}{s}{s} {d}", .{ op, codec, if (preset.len > 0) " " else "", preset, size });
+        try b.out.print("  {s:<32}{d:>10.3}{d:>10.3}{d:>7.1}x\n", .{ label, one, all, one / all });
+        try b.out.flush();
+        try b.report.threads.append(b.report.arena, .{ .op = op, .codec = codec, .preset = preset, .size = size, .one = one, .all = all });
     }
 
     fn readResource(b: Bench, name: []const u8) ![]u8 {
@@ -834,6 +930,9 @@ const Report = struct {
     arena: std.mem.Allocator,
     decodes: std.ArrayList(*DecodeCase) = .empty,
     encodes: std.ArrayList(*EncodeCase) = .empty,
+    threads: std.ArrayList(Threads) = .empty,
+
+    const Threads = struct { op: []const u8, codec: []const u8, preset: []const u8, size: u32, one: f64, all: f64 };
 
     const DecodeCase = struct {
         codec: []const u8,
@@ -865,6 +964,17 @@ const Report = struct {
     }
 
     fn print(r: *Report, w: *std.Io.Writer) !void {
+        if (r.threads.items.len > 0) {
+            try w.writeAll("| texzel | Size | 1 thread | Threaded | Faster |\n|---|---|---|---|---|\n");
+            for (r.threads.items, 0..) |t, n| {
+                const first = n == 0 or !std.mem.eql(u8, r.threads.items[n - 1].codec, t.codec) or !std.mem.eql(u8, r.threads.items[n - 1].op, t.op);
+                if (first) {
+                    const op = if (std.mem.eql(u8, t.op, "decode")) "Decode" else "Encode";
+                    try w.print("| {s} {f}{s}{s} ", .{ op, Name{ .codec = t.codec }, if (t.preset.len > 0) ", " else "", t.preset });
+                } else try w.writeAll("| ");
+                try w.print("| {d} x {d} | {f} | {f} | {d:.1}x |\n", .{ t.size, t.size, Ms{ .ms = t.one }, Ms{ .ms = t.all }, t.one / t.all });
+            }
+        }
         if (r.decodes.items.len > 0) {
             try w.writeAll("| Decode | Image | texzel | Against | Output |\n|---|---|---|---|---|\n");
             for (r.decodes.items) |case| {

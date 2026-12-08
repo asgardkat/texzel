@@ -115,14 +115,14 @@ fn Builder(comptime PixelFormat: type) type {
 
 pub const DecodeError = surface.DecodeError || tex.Error;
 
-/// Every surface of `texture` as `PixelFormat`. sRGB stays encoded.
-pub fn decodeTexture(allocator: Allocator, comptime PixelFormat: type, texture: Texture) DecodeError!Images(PixelFormat) {
+/// Every surface of `texture` as `PixelFormat`. sRGB stays encoded. `io` spreads blocks over threads.
+pub fn decodeTexture(allocator: Allocator, comptime PixelFormat: type, texture: Texture, io: ?std.Io) DecodeError!Images(PixelFormat) {
     const s = texture.shape;
     var b = try Builder(PixelFormat).init(allocator, s);
     errdefer b.abandon();
     for (0..s.items()) |item| for (0..s.levels) |level| {
         const l: u32 = @intCast(level);
-        b.add(try surface.decodeSurface(allocator, PixelFormat, s.format, s.levelDimensions(l), try texture.surface(item, l), .{}));
+        b.add(try surface.decodeSurface(allocator, PixelFormat, s.format, s.levelDimensions(l), try texture.surface(item, l), .{ .io = io }));
     };
     return b.finish();
 }
@@ -164,7 +164,7 @@ pub fn convertTexture(allocator: Allocator, texture: Texture, format: Format, or
     errdefer out.deinit();
     for (0..s.items()) |item| for (0..s.levels) |level| {
         const l: u32 = @intCast(level);
-        const image = try surface.decodeSurface(allocator, RGBA32F, s.format, s.levelDimensions(l), try texture.surface(item, l), .{});
+        const image = try surface.decodeSurface(allocator, RGBA32F, s.format, s.levelDimensions(l), try texture.surface(item, l), .{ .io = options.io });
         defer image.deinit();
         try encodeInto(allocator, RGBA32F, image, format, options, try out.surfaceMut(item, l));
     };
@@ -234,7 +234,7 @@ pub fn regenerateMips(allocator: Allocator, texture: Texture, options: MipOption
         const top_bytes = try texture.surface(item, 0);
         @memcpy(try out.surfaceMut(item, 0), top_bytes);
         const top = tops.get(item, 0);
-        const decoded = try surface.decodeSurface(allocator, RGBA32F, shape.format, shape.dimensions(), top_bytes, .{});
+        const decoded = try surface.decodeSurface(allocator, RGBA32F, shape.format, shape.dimensions(), top_bytes, .{ .io = options.encode.io });
         defer decoded.deinit();
         @memcpy(top.data, decoded.data);
     }
@@ -375,7 +375,7 @@ test "a cube made from six faces keeps each face's colour down its mips, through
     var file: std.Io.Writer.Allocating = .init(gpa);
     defer file.deinit();
     try dds.write(&file.writer, texture, .{});
-    var back = try decodeTexture(gpa, pf.RGBA8U, try dds.parse(file.written(), .{}));
+    var back = try decodeTexture(gpa, pf.RGBA8U, try dds.parse(file.written(), .{}), null);
     defer back.deinit();
     for (colours, 0..) |c, face| for (0..4) |level| {
         const image = back.get(face, @intCast(level));
@@ -411,7 +411,7 @@ test "a block compressed volume encodes slice by slice, and its mips shrink in d
     try ktx2.write(gpa, &file.writer, mipped, .{});
     var parsed = try ktx2.parse(gpa, file.written(), .{});
     defer parsed.deinit();
-    var back = try decodeTexture(gpa, pf.RGBA8U, parsed);
+    var back = try decodeTexture(gpa, pf.RGBA8U, parsed, null);
     defer back.deinit();
     // Slices 0 and 1 average to 40, 2 and 3 to 200, all four to 120
     const half = back.get(0, 1);

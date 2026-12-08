@@ -48,7 +48,7 @@ A `core.Texture` is a `core.Shape` (format, size, mips, layers, cube faces, dept
 
 ## Threads
 
-Encoding is single threaded unless given an `Io`: `encodeParallel` and `EncodeOptions.io` spread rows of blocks over its threads, with the same output. On a 16-core Ryzen 9 9950X3D, BC6, BC7 and ETC encode 10 to 19 times faster.
+Nothing uses threads unless given an `Io`. `encodeParallel`, `decodeParallel` and the `io` in `EncodeOptions`, `DecodeOptions` and `decodeTexture` spread rows of blocks over its threads, with the same output. Large textures gain the most, see [bench/README.md](bench/README.md#threads).
 
 ## Usage
 

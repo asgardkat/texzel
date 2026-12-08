@@ -83,7 +83,20 @@ pub fn decode(
     compressed_data: []const u8,
     options: codec.blockType().DecodeOptions,
 ) !*core.RawImageData(PixelFormat) {
-    return block.helpers.decodeImage(allocator, codec.blockType(), PixelFormat, dimensions, compressed_data, options);
+    return block.helpers.decodeImage(allocator, codec.blockType(), PixelFormat, dimensions, compressed_data, options, null);
+}
+
+/// `decode`, with rows of blocks spread over `io`'s threads. The output is the same.
+pub fn decodeParallel(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    comptime codec: Codecs,
+    comptime PixelFormat: type,
+    dimensions: core.Dimensions,
+    compressed_data: []const u8,
+    options: codec.blockType().DecodeOptions,
+) !*core.RawImageData(PixelFormat) {
+    return block.helpers.decodeImage(allocator, codec.blockType(), PixelFormat, dimensions, compressed_data, options, io);
 }
 
 /// One surface of a `core.Format` known at runtime, as `Target`. Call `deinit` on it.

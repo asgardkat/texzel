@@ -19,11 +19,15 @@ pub const DecodeError = error{
     TruncatedData,
     /// Rows closer together than one row's bytes
     InvalidPitch,
+    /// Canceled through `DecodeOptions.io`
+    Canceled,
 };
 
 pub const DecodeOptions = struct {
     /// Bytes between rows of texels or blocks, slice after slice. Null if rows are back to back.
     pitch: ?usize = null,
+    /// Spreads block decoding over this `Io`'s threads. The output is the same.
+    io: ?std.Io = null,
 };
 
 /// `bytes` of `format` as `Target`. sRGB stays encoded. Call `deinit` on it.
@@ -41,7 +45,7 @@ pub fn decodeSurface(
     const rows = p.rows * @max(dimensions.depth, 1);
     if (pitch < p.row) return error.InvalidPitch;
     if (bytes.len < pitch * (rows - 1) + p.row) return error.TruncatedData;
-    if (format.codec()) |c| return decodeBlocks(allocator, Target, c, format, dimensions, p.row, rows, pitch, bytes);
+    if (format.codec()) |c| return decodeBlocks(allocator, Target, c, format, dimensions, p.row, rows, pitch, bytes, options.io);
     switch (format) {
         inline else => |f| if (comptime f.Texel()) |Texel| {
             const image = try RawImageData(Target).init(allocator, dimensions);
@@ -67,6 +71,7 @@ fn decodeBlocks(
     rows: usize,
     pitch: usize,
     bytes: []const u8,
+    io: ?std.Io,
 ) DecodeError!*RawImageData(Target) {
     // Block decoding wants rows back to back
     var packed_rows: []u8 = &.{};
@@ -82,8 +87,9 @@ fn decodeBlocks(
             var options: Block.DecodeOptions = .{};
             if (@hasField(Block.DecodeOptions, "srgb")) options.srgb = format.isSrgb();
             if (@hasField(Block.DecodeOptions, "is_signed")) options.is_signed = format.info().numeric == .sfloat;
-            break :blk block_helpers.decodeImage(allocator, Block, Target, dimensions, blocks, options) catch |err| return switch (err) {
+            break :blk block_helpers.decodeImage(allocator, Block, Target, dimensions, blocks, options, io) catch |err| return switch (err) {
                 error.OutOfMemory => error.OutOfMemory,
+                error.Canceled => error.Canceled,
                 else => error.TruncatedData,
             };
         },
@@ -109,7 +115,7 @@ pub const EncodeOptions = struct {
     quality: enum { fast, basic, slow } = .basic,
     /// Alpha's always 1, so BC7 spends every bit on colour
     opaque_: bool = false,
-    /// Spreads block compression over this `Io`'s threads. The output is the same.
+    /// Spreads block compression over this `Io`'s threads, and decoding where a texture's read too. The output is the same.
     io: ?std.Io = null,
 };
 

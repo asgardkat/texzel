@@ -407,3 +407,16 @@ test "bc7 encodes the same on threads" {
     defer gpa.free(many);
     try std.testing.expectEqualSlices(u8, one, many);
 }
+
+test "bc7 decodes the same on threads" {
+    const gpa = std.testing.allocator;
+    const texzel = @import("../texzel.zig");
+    const data = try testing.readResource("ziggy.bc7");
+    defer gpa.free(data);
+    const dims: @import("../core/Dimensions.zig") = .{ .width = 512, .height = 512 };
+    const one = try texzel.decode(gpa, .bc7, RGBA8U, dims, data, .{});
+    defer one.deinit();
+    const many = try texzel.decodeParallel(gpa, std.testing.io, .bc7, RGBA8U, dims, data, .{});
+    defer many.deinit();
+    try std.testing.expectEqualSlices(RGBA8U, one.data, many.data);
+}

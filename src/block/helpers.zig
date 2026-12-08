@@ -13,6 +13,7 @@ pub fn decodeImage(
     dimensions: Dimensions,
     compressed_data: []const u8,
     options: BlockType.DecodeOptions,
+    io: ?std.Io,
 ) !*RawImageData(PixelFormat) {
     // Check before allocating
     if (compressed_data.len < compressedSize(BlockType, dimensions)) return error.SourceTooSmall;
@@ -20,11 +21,12 @@ pub fn decodeImage(
     const image_data = try RawImageData(PixelFormat).init(allocator, dimensions);
     errdefer image_data.deinit();
 
-    try decodeInto(BlockType, PixelFormat, dimensions, compressed_data, options, image_data.data);
+    try decodeInto(BlockType, PixelFormat, dimensions, compressed_data, options, image_data.data, io);
     return image_data;
 }
 
 /// `decodeImage` into `pixels`, at least `dimensions.size()` of them, so a buffer can be reused.
+/// With `io`, rows of blocks are spread over its threads. The output is the same either way.
 pub fn decodeInto(
     comptime BlockType: type,
     comptime PixelFormat: type,
@@ -32,29 +34,61 @@ pub fn decodeInto(
     compressed_data: []const u8,
     options: BlockType.DecodeOptions,
     pixels: []PixelFormat,
+    io: ?std.Io,
 ) !void {
     if (compressed_data.len < compressedSize(BlockType, dimensions)) return error.SourceTooSmall;
     if (pixels.len < dimensions.size()) return error.DestinationTooSmall;
     // Volumes are slices of 2D blocks, one after another
     const slice = dimensions.slice();
     const slice_bytes = compressedSize(BlockType, slice);
+    const Task = struct {
+        fn run(d: Dimensions, data: []const u8, o: BlockType.DecodeOptions, out: []PixelFormat, first: usize, end: usize) void {
+            decodeRows(BlockType, PixelFormat, d, data, o, out, first, end);
+        }
+    };
+    var group: std.Io.Group = .init;
     for (0..dimensions.depth) |z| {
-        decodeSlice(BlockType, PixelFormat, slice, compressed_data[z * slice_bytes ..][0..slice_bytes], options, pixels[z * slice.size() ..][0..slice.size()]);
+        const data = compressed_data[z * slice_bytes ..][0..slice_bytes];
+        const out = pixels[z * slice.size() ..][0..slice.size()];
+        var tasks = taskRows(BlockType, slice);
+        while (tasks.next()) |rows| {
+            if (io) |i| group.async(i, Task.run, .{ slice, data, options, out, rows[0], rows[1] }) else Task.run(slice, data, options, out, rows[0], rows[1]);
+        }
     }
+    if (io) |i| try group.await(i);
 }
 
-fn decodeSlice(
+/// A slice's block rows in runs for tasks: about 64, each big enough that handing it over costs little.
+fn taskRows(comptime BlockType: type, slice: Dimensions) struct {
+    row: usize = 0,
+    height: usize,
+    step: usize,
+
+    fn next(self: *@This()) ?[2]usize {
+        if (self.row >= self.height) return null;
+        defer self.row += self.step;
+        return .{ self.row, @min(self.height, self.row + self.step) };
+    }
+} {
+    const blocks = calculateBlocksInTexture(BlockType, slice);
+    return .{ .height = blocks.height, .step = @max(1, std.math.divCeil(usize, blocks.height, 64) catch unreachable, 256 / blocks.width) };
+}
+
+/// Block rows `first` up to `end` of one slice.
+fn decodeRows(
     comptime BlockType: type,
     comptime PixelFormat: type,
     dimensions: Dimensions,
     compressed_data: []const u8,
     options: BlockType.DecodeOptions,
     pixels: []PixelFormat,
+    first: usize,
+    end: usize,
 ) void {
     const blocks = calculateBlocksInTexture(BlockType, dimensions);
     const compressed_blocks = std.mem.bytesAsSlice(BlockType, compressed_data);
 
-    for (0..blocks.height) |by| {
+    for (first..end) |by| {
         for (0..blocks.width) |bx| {
             const texels = compressed_blocks[by * blocks.width + bx].decodeBlock(options);
 
@@ -126,31 +160,21 @@ pub fn encodeInto(
     if (compressed.len < compressedSize(BlockType, dimensions)) return error.DestinationTooSmall;
     const slice = dimensions.slice();
     const slice_bytes = compressedSize(BlockType, slice);
-    const blocks = calculateBlocksInTexture(BlockType, slice);
-    // About 64 tasks to share out, each big enough that handing it over costs little
-    const rows_per_task = @max(1, std.math.divCeil(usize, blocks.height, 64) catch unreachable, 256 / blocks.width);
+    const Task = struct {
+        fn run(d: Dimensions, pixels: []const PixelFormat, o: BlockType.EncodeOptions, out: []u8, first: usize, end: usize) void {
+            encodeRows(BlockType, PixelFormat, d, pixels, o, out, first, end);
+        }
+    };
     var group: std.Io.Group = .init;
     for (0..dimensions.depth) |z| {
         const pixels = image_data.data[z * slice.size() ..][0..slice.size()];
         const out = compressed[z * slice_bytes ..][0..slice_bytes];
-        var row: usize = 0;
-        while (row < blocks.height) : (row += rows_per_task) {
-            const rows = .{ row, @min(blocks.height, row + rows_per_task) };
-            if (io) |i| {
-                group.async(i, Rows(BlockType, PixelFormat).run, .{ slice, pixels, options, out, rows[0], rows[1] });
-            } else encodeRows(BlockType, PixelFormat, slice, pixels, options, out, rows[0], rows[1]);
+        var tasks = taskRows(BlockType, slice);
+        while (tasks.next()) |rows| {
+            if (io) |i| group.async(i, Task.run, .{ slice, pixels, options, out, rows[0], rows[1] }) else Task.run(slice, pixels, options, out, rows[0], rows[1]);
         }
     }
     if (io) |i| try group.await(i);
-}
-
-/// `encodeRows` with the types fixed, as tasks can't take comptime arguments.
-fn Rows(comptime BlockType: type, comptime PixelFormat: type) type {
-    return struct {
-        fn run(dimensions: Dimensions, pixels: []const PixelFormat, options: BlockType.EncodeOptions, compressed: []u8, first: usize, end: usize) void {
-            encodeRows(BlockType, PixelFormat, dimensions, pixels, options, compressed, first, end);
-        }
-    };
 }
 
 /// Block rows `first` up to `end` of one slice.
@@ -246,6 +270,6 @@ test "decodeImage rejects short input" {
     const too_short: [@sizeOf(BC1Block)]u8 = @splat(0);
     try std.testing.expectError(
         error.SourceTooSmall,
-        decodeImage(std.testing.allocator, BC1Block, RGBA8U, .{ .width = 8, .height = 4 }, &too_short, .{}),
+        decodeImage(std.testing.allocator, BC1Block, RGBA8U, .{ .width = 8, .height = 4 }, &too_short, .{}, null),
     );
 }
