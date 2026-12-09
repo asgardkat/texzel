@@ -90,7 +90,7 @@ pub fn generateInto(allocator: Allocator, comptime PixelFormat: type, image: *co
         defer out.deinit();
         for (out.data, below.data) |*o, t| o.* = fromWorking(t, options);
         if (options.alpha_cutoff) |cutoff| keepCoverage(out.data, cutoff, covered);
-        if (options.bleed) try bleedFloat(allocator, out);
+        if (options.bleed) try bleedFloat(allocator, out, .{});
         level.* = try out.convertTo(allocator, PixelFormat);
         made += 1;
 
@@ -99,14 +99,22 @@ pub fn generateInto(allocator: Allocator, comptime PixelFormat: type, image: *co
     }
 }
 
-/// Gives `image`'s clear texels their visible neighbours' colour, as `Options.bleed` does a level's.
-pub fn bleed(allocator: Allocator, comptime PixelFormat: type, image: *RawImageData(PixelFormat)) !void {
+pub const BleedOptions = struct {
+    /// Rings of texels filled out from what's kept, null to fill everything. Filtering reaches one.
+    margin: ?u32 = 2,
+    /// Texels of this colour are empty, instead of clear ones, for images with no alpha like ID maps.
+    /// Matches within half an 8 bit step, ignoring alpha.
+    key: ?RGBA32F = null,
+};
+
+/// Gives `image`'s empty texels their kept neighbours' colour, as `Options.bleed` does a level's.
+/// Alpha is untouched.
+pub fn bleed(allocator: Allocator, comptime PixelFormat: type, image: *RawImageData(PixelFormat), options: BleedOptions) !void {
     const float = try image.convertTo(allocator, RGBA32F);
     defer float.deinit();
-    try bleedFloat(allocator, float);
+    try bleedFloat(allocator, float, options);
     const back = try float.convertTo(allocator, PixelFormat);
     defer back.deinit();
-    // Only colour changes, where alpha's 0, so alpha's untouched
     @memcpy(image.data, back.data);
 }
 
@@ -227,44 +235,81 @@ fn shrink(allocator: Allocator, from: *const RawImageData(RGBA32F), to: *RawImag
     }
 }
 
-/// Two rings out from what's visible, as filtering reaches one texel. Volumes bleed across slices too.
-fn bleedFloat(allocator: Allocator, image: *RawImageData(RGBA32F)) !void {
-    const w = image.dimensions.width;
-    const h = image.dimensions.height;
-    const d = image.dimensions.depth;
-    const coloured = try allocator.alloc(bool, image.data.len);
-    defer allocator.free(coloured);
-    const filled = try allocator.alloc(bool, image.data.len);
-    defer allocator.free(filled);
-    for (coloured, image.data) |*c, t| c.* = t.a > 0;
-    for (0..2) |_| {
-        @memset(filled, false);
-        for (0..d) |z| for (0..h) |y| for (0..w) |x| {
-            const at = (z * h + y) * w + x;
-            if (coloured[at]) continue;
+/// Fills ring after ring out from the kept texels, each from the ones kept or filled before it.
+/// Volumes bleed across slices too.
+fn bleedFloat(allocator: Allocator, image: *RawImageData(RGBA32F), options: BleedOptions) !void {
+    const dims = image.dimensions;
+    const kept = try allocator.alloc(bool, image.data.len);
+    defer allocator.free(kept);
+    for (kept, image.data) |*k, t| k.* = if (options.key) |key| !sameColour(t, key) else t.a > 0;
+    // Kept, or in a ring already
+    const reached = try allocator.dupe(bool, kept);
+    defer allocator.free(reached);
+
+    var ring: std.ArrayList(usize) = .empty;
+    defer ring.deinit(allocator);
+    var next: std.ArrayList(usize) = .empty;
+    defer next.deinit(allocator);
+    var colours: std.ArrayList([3]f32) = .empty;
+    defer colours.deinit(allocator);
+
+    var around: [26]usize = undefined;
+    for (kept, 0..) |k, at| if (k) for (neighbours(dims, at, &around)) |n| if (!reached[n]) {
+        reached[n] = true;
+        try ring.append(allocator, n);
+    };
+    var rings: u32 = 0;
+    while (ring.items.len > 0 and (options.margin == null or rings < options.margin.?)) : (rings += 1) {
+        // Every texel in a ring touches a kept one, so none divide by 0
+        try colours.resize(allocator, ring.items.len);
+        for (ring.items, colours.items) |at, *c| {
             var sum: [3]f32 = @splat(0);
             var n: f32 = 0;
-            for ([_]i64{ -1, 0, 1 }) |dz| for ([_]i64{ -1, 0, 1 }) |dy| for ([_]i64{ -1, 0, 1 }) |dx| {
-                const nz = @as(i64, @intCast(z)) + dz;
-                const ny = @as(i64, @intCast(y)) + dy;
-                const nx = @as(i64, @intCast(x)) + dx;
-                if (nz < 0 or ny < 0 or nx < 0 or nz >= d or ny >= h or nx >= w) continue;
-                const near: usize = @intCast((nz * h + ny) * w + nx);
-                if (!coloured[near]) continue;
+            for (neighbours(dims, at, &around)) |near| if (kept[near]) {
                 const t = image.data[near];
-                sum[0] += t.r;
-                sum[1] += t.g;
-                sum[2] += t.b;
+                sum = .{ sum[0] + t.r, sum[1] + t.g, sum[2] + t.b };
                 n += 1;
             };
-            if (n == 0) continue;
-            image.data[at].r = sum[0] / n;
-            image.data[at].g = sum[1] / n;
-            image.data[at].b = sum[2] / n;
-            filled[at] = true;
-        };
-        for (coloured, filled) |*c, f| c.* = c.* or f;
+            c.* = .{ sum[0] / n, sum[1] / n, sum[2] / n };
+        }
+        next.clearRetainingCapacity();
+        for (ring.items, colours.items) |at, c| {
+            image.data[at].r = c[0];
+            image.data[at].g = c[1];
+            image.data[at].b = c[2];
+            kept[at] = true;
+            for (neighbours(dims, at, &around)) |n| if (!reached[n]) {
+                reached[n] = true;
+                try next.append(allocator, n);
+            };
+        }
+        std.mem.swap(std.ArrayList(usize), &ring, &next);
     }
+}
+
+fn sameColour(t: RGBA32F, key: RGBA32F) bool {
+    const step = 0.5 / 255.0;
+    return @abs(t.r - key.r) <= step and @abs(t.g - key.g) <= step and @abs(t.b - key.b) <= step;
+}
+
+/// The texels around `at`, up to 26 for volumes, 8 for images.
+fn neighbours(dims: Dimensions, at: usize, out: *[26]usize) []usize {
+    const w = dims.width;
+    const h = dims.height;
+    const x = at % w;
+    const y = (at / w) % h;
+    const z = at / w / h;
+    var n: usize = 0;
+    for ([_]i64{ -1, 0, 1 }) |dz| for ([_]i64{ -1, 0, 1 }) |dy| for ([_]i64{ -1, 0, 1 }) |dx| {
+        if (dx == 0 and dy == 0 and dz == 0) continue;
+        const nz = @as(i64, @intCast(z)) + dz;
+        const ny = @as(i64, @intCast(y)) + dy;
+        const nx = @as(i64, @intCast(x)) + dx;
+        if (nz < 0 or ny < 0 or nx < 0 or nz >= dims.depth or ny >= h or nx >= w) continue;
+        out[n] = @intCast((nz * h + ny) * w + nx);
+        n += 1;
+    };
+    return out[0..n];
 }
 
 const testing = std.testing;
@@ -361,4 +406,22 @@ test "normals come out unit length, from XYZ or rebuilt from XY" {
     const v = xy.levels[0].data[0];
     try testing.expectApproxEqAbs(std.math.sqrt1_2, v.r, 1e-5);
     try testing.expectApproxEqAbs(std.math.sqrt1_2, v.b, 1e-5);
+}
+
+test "bleed fills as far as asked, from alpha or a key colour" {
+    // A red texel at the left of a row of 6, the rest clear
+    const image = try RawImageData(RGBA32F).init(testing.allocator, .{ .width = 6, .height = 1 });
+    defer image.deinit();
+    for (image.data, 0..) |*t, i| t.* = if (i == 0) .{ .r = 1, .a = 1 } else .{ .b = 1, .a = 0 };
+    try bleed(testing.allocator, RGBA32F, image, .{ .margin = 2 });
+    try testing.expectEqual(RGBA32F{ .r = 1, .a = 0 }, image.data[2]);
+    try testing.expectEqual(RGBA32F{ .b = 1, .a = 0 }, image.data[3]);
+    try bleed(testing.allocator, RGBA32F, image, .{ .margin = null });
+    for (image.data) |t| try testing.expectEqual(1, t.r);
+
+    // Black is empty and alpha's ignored: green spreads one ring over it
+    for (image.data, 0..) |*t, i| t.* = if (i == 5) .{ .g = 1, .a = 1 } else .{ .a = 1 };
+    try bleed(testing.allocator, RGBA32F, image, .{ .margin = 1, .key = .{} });
+    try testing.expectEqual(RGBA32F{ .g = 1, .a = 1 }, image.data[4]);
+    try testing.expectEqual(RGBA32F{ .a = 1 }, image.data[3]);
 }

@@ -7,6 +7,8 @@ const commands = .{
     .{ "info", @import("info.zig") },
     .{ "convert", @import("convert.zig") },
     .{ "extract", @import("extract.zig") },
+    .{ "split", @import("split.zig") },
+    .{ "pack", @import("pack.zig") },
     .{ "compare", @import("compare.zig") },
     .{ "formats", @import("formats.zig") },
 };
@@ -20,6 +22,8 @@ const usage =
     \\  info <file>...          Show each file's format, size, mips, layers and alpha
     \\  convert <in> <out>      Convert a texture or image, picked by the output's extension
     \\  extract <in> [dir]      Write every surface as an image
+    \\  split <in> [dir]        Write each channel as a greyscale image
+    \\  pack <out> -r -g -b -a  Build a texture from channels of other files
     \\  compare <a> <b>         Show how far apart two textures are, per channel
     \\  formats [filter]...     List the formats and what texzel does with each
     \\  help [command]          Show a command's options
@@ -85,4 +89,5 @@ fn isHelp(arg: []const u8) bool {
 test {
     inline for (commands) |c| std.testing.refAllDecls(c[1]);
     std.testing.refAllDecls(common);
+    std.testing.refAllDecls(@import("output.zig"));
 }

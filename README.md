@@ -82,6 +82,9 @@ texzel info sky.dds
 texzel convert albedo.png albedo.dds -f bc7_srgb --mips
 texzel convert normal.png normal.ktx2 -f bc5_unorm --mips --normals xy
 texzel convert sky.dds sky.exr --face 2
+texzel convert id.png id_padded.png --dilate 4 --key #000000
+texzel pack orm.dds -r ao.png -g rough.png -b metal.png -f bc7_unorm --mips
+texzel split albedo.png
 texzel extract sky.dds out/
 texzel compare albedo.png albedo.dds --min-psnr 40
 texzel formats astc
@@ -99,7 +102,7 @@ A `core.Texture` is a `core.Shape` (format, size, mips, layers, cube faces, dept
 
 `regenerateMips` remakes a texture's lower levels in its own format. Each cube face and layer gets its own chain, with the edges faces share averaged so they don't seam, and volumes shrink in depth too. `decodeTexture` and `encodeTexture` convert every surface to `Images` and back, and `generateMips` works on those.
 
-`core.mips.generate` makes the levels below one image or volume in any pixel format. It averages in float, in linear light for sRGB, weights colour by alpha, and bleeds colour into clear texels so filtering doesn't darken edges. `core.mips.bleed` does the last part on its own. `.alpha_cutoff` keeps cutout textures like foliage from thinning out, and `.normals` renormalizes normal maps, rebuilding Z for two-channel ones like BC5.
+`core.mips.generate` makes the levels below one image or volume in any pixel format. It averages in float, in linear light for sRGB, weights colour by alpha, and bleeds colour into clear texels so filtering doesn't darken edges. `core.mips.bleed` does the last part on its own, as far out as asked, and can treat a key colour as empty instead of clear texels, for ID maps and bakes with no alpha. `.alpha_cutoff` keeps cutout textures like foliage from thinning out, and `.normals` renormalizes normal maps, rebuilding Z for two-channel ones like BC5.
 
 ## Threads
 
