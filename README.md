@@ -5,11 +5,17 @@
 [![Zig](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftailflare%2Ftexzel%2Fmain%2Fbuild.zig.zon&search=minimum_zig_version%5Cs%2A%3D%5Cs%2A%22%28%5B%5E%22%2B%5D%2B%29&replace=%241&label=zig&color=f7a41d&logo=zig&logoColor=white)](https://github.com/tailflare/texzel/blob/main/build.zig.zon)
 [![Docs](https://img.shields.io/badge/docs-docs.tailflare.com%2Ftexzel-blue)](https://docs.tailflare.com/texzel/)
 
-A pure Zig library for encoding and decoding textures, with no dependencies.
+A pure Zig library for GPU textures, with no dependencies.
+
+- Encode and decode BC1 to BC7, ETC1, ETC2, EAC and ASTC, plus any raw pixel layout
+- Read and write DDS and KTX2 with mips, arrays, cubemaps and volumes
+- Read and write PNG, BMP, TGA and EXR
+- Generate mips in linear light, with alpha coverage, normal map and cubemap seam handling
+- Convert any texture to any format, threaded or allocation free
 
 Early days: the API may change. Please open an issue if a texture decodes wrong.
 
-## Formats
+## Block formats
 
 | Format | Decode | Encode | Notes |
 |---|---|---|---|
@@ -24,31 +30,18 @@ Early days: the API may change. Please open an issue if a texture decodes wrong.
 | EAC R11, RG11 | ✅ | ✅ | Signed as `eac_r11_snorm`, `eac_rg11_snorm` |
 | ASTC | ✅ | ❌ | 4x4 to 12x12. LDR (`astc_4x4`, `.srgb` option) to 8 bits, HDR (`astc_hdr_4x4`) to halves |
 
-## Files
+## File formats
 
-- `readTexture` reads any file below whole, as a `core.Texture`. `readFile` reads one as pixels, and `writeFile` writes single images. `ReadOptions` caps sizes, so a bad file can't ask for gigabytes.
-- PNG: every color type and bit depth, interlaced or not, with transparency. Writes 8 bit gray, RGB or RGBA.
-- BMP: 1 to 32 bit, palettes, RLE4 and RLE8, bitfield masks. Writes 24 bit, or 32 with alpha.
-- TGA: true color, gray and color mapped, raw or RLE. Writes 24 bit, or 32 with alpha, RLE by default.
-- EXR: scanline files, uncompressed, RLE, ZIPS or ZIP, half or float. Not PIZ, PXR24, B44, DWA, tiled, deep or multipart.
-- `container.dds`: DDS with DX10 and legacy headers, arrays, cubemaps, 3D textures and mips.
-- `container.ktx2`: KTX2 the same way, including ETC, EAC and ASTC. Reads zstd and zlib supercompression, writes zlib. Not Basis Universal.
+| File | Read | Write | Notes |
+|---|---|---|---|
+| DDS | ✅ | ✅ | DX10 and legacy headers, arrays, cubemaps, 3D textures and mips |
+| KTX2 | ✅ | ✅ | The same, including ETC, EAC and ASTC. Reads zstd and zlib supercompression, writes zlib. Not Basis Universal |
+| PNG | ✅ | ✅ | Reads every color type and bit depth, interlaced or not. Writes 8 bit gray, RGB or RGBA |
+| EXR | ✅ | ✅ | Scanline, uncompressed, RLE, ZIPS or ZIP, half or float. Not PIZ, PXR24, B44, DWA, tiled, deep or multipart |
+| BMP | ✅ | ✅ | Reads 1 to 32 bit, palettes, RLE4, RLE8 and bitfields. Writes 24 bit, or 32 with alpha |
+| TGA | ✅ | ✅ | Reads true color, gray and color mapped, raw or RLE. Writes 24 bit, or 32 with alpha, RLE by default |
 
-## Textures
-
-A `core.Texture` is a `core.Shape` (format, size, mips, layers, cube faces, depth, alpha mode) and its bytes. DDS and KTX2 both read and write one, so either converts to the other.
-
-`core.Format` lists every format texzel can size, with its layout, codec, and Vulkan and DXGI numbers. `decodeSurface` and `encodeSurface` convert one surface of any of them to pixels and back, and `convertTexture` a whole texture to another format. `Images.premultiply` and `unpremultiply` change alpha mode.
-
-## Mips
-
-`regenerateMips` remakes a texture's lower levels in its own format. Each cube face and layer gets its own chain, with the edges faces share averaged so they don't seam, and volumes shrink in depth too. `decodeTexture` and `encodeTexture` convert every surface to `Images` and back, and `generateMips` works on those.
-
-`core.mips.generate` makes the levels below one image or volume in any pixel format. It averages in float, in linear light for sRGB, weights colour by alpha, and bleeds colour into clear texels so filtering doesn't darken edges. `core.mips.bleed` does the last part on its own. `.alpha_cutoff` keeps cutout textures like foliage from thinning out, and `.normals` renormalizes normal maps, rebuilding Z for two-channel ones like BC5.
-
-## Threads
-
-Nothing uses threads unless given an `Io`. `encodeParallel`, `decodeParallel` and the `io` in `EncodeOptions`, `DecodeOptions` and `decodeTexture` spread rows of blocks over its threads, with the same output. Large textures gain the most, see [bench/README.md](bench/README.md#threads).
+`readTexture` reads any of them whole, as a `core.Texture`. `readFile` reads one as pixels, and `writeFile` writes single images. `ReadOptions` caps sizes, so a bad file can't ask for gigabytes. DDS and KTX2 live in `container.dds` and `container.ktx2`.
 
 ## Usage
 
@@ -79,6 +72,22 @@ defer allocator.free(exr);
 `encodeInto`, `decodeInto`, `encodeSurfaceInto` and `decodeSurfaceInto` work in buffers of your own and allocate nothing. `compressedSize` and `Format.imageSize` give the bytes to provide.
 
 Texzel tracks Zig master, see `minimum_zig_version` in [build.zig.zon](build.zig.zon).
+
+## Textures
+
+A `core.Texture` is a `core.Shape` (format, size, mips, layers, cube faces, depth, alpha mode) and its bytes. DDS and KTX2 both read and write one, so either converts to the other.
+
+`core.Format` lists every format texzel can size, with its layout, codec, and Vulkan and DXGI numbers. `decodeSurface` and `encodeSurface` convert one surface of any of them to pixels and back, and `convertTexture` a whole texture to another format. `Images.premultiply` and `unpremultiply` change alpha mode.
+
+## Mips
+
+`regenerateMips` remakes a texture's lower levels in its own format. Each cube face and layer gets its own chain, with the edges faces share averaged so they don't seam, and volumes shrink in depth too. `decodeTexture` and `encodeTexture` convert every surface to `Images` and back, and `generateMips` works on those.
+
+`core.mips.generate` makes the levels below one image or volume in any pixel format. It averages in float, in linear light for sRGB, weights colour by alpha, and bleeds colour into clear texels so filtering doesn't darken edges. `core.mips.bleed` does the last part on its own. `.alpha_cutoff` keeps cutout textures like foliage from thinning out, and `.normals` renormalizes normal maps, rebuilding Z for two-channel ones like BC5.
+
+## Threads
+
+Nothing uses threads unless given an `Io`. `encodeParallel`, `decodeParallel` and the `io` in `EncodeOptions`, `DecodeOptions` and `decodeTexture` spread rows of blocks over its threads, with the same output. Large textures gain the most, see [bench/README.md](bench/README.md#threads).
 
 ## Benchmarks
 
