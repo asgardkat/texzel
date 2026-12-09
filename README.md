@@ -73,6 +73,22 @@ defer allocator.free(exr);
 
 Texzel tracks Zig master, see `minimum_zig_version` in [build.zig.zon](build.zig.zon).
 
+## Command line
+
+`zig build` also makes `zig-out/bin/texzel`, which does the same from a shell:
+
+```
+texzel info sky.dds
+texzel convert albedo.png albedo.dds -f bc7_srgb --mips
+texzel convert normal.png normal.ktx2 -f bc5_unorm --mips --normals xy
+texzel convert sky.dds sky.exr --face 2
+texzel extract sky.dds out/
+texzel compare albedo.png albedo.dds --min-psnr 40
+texzel formats astc
+```
+
+`texzel help <command>` lists each command's options.
+
 ## Textures
 
 A `core.Texture` is a `core.Shape` (format, size, mips, layers, cube faces, depth, alpha mode) and its bytes. DDS and KTX2 both read and write one, so either converts to the other.

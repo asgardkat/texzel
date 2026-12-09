@@ -43,6 +43,7 @@
         "build.zig",
         "build.zig.zon",
         "src",
+        "cli",
         "bench",
         "resources",
         "LICENSE",

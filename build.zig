@@ -27,6 +27,32 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&run_tests.step);
 
+    // Command line tool
+    const cli_mod = b.createModule(.{
+        .root_source_file = b.path("cli/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "texzel", .module = texzel_mod },
+        },
+    });
+    const cli = b.addExecutable(.{
+        .name = "texzel",
+        .root_module = cli_mod,
+    });
+    b.installArtifact(cli);
+
+    const run_cli = b.addRunArtifact(cli);
+    run_cli.addPassthruArgs();
+    const run_step = b.step("run", "Run the texzel command line");
+    run_step.dependOn(&run_cli.step);
+
+    const cli_tests = b.addTest(.{
+        .name = "texzel_cli_tests",
+        .root_module = cli_mod,
+    });
+    test_step.dependOn(&b.addRunArtifact(cli_tests).step);
+
     // Docs
     const install_docs = b.addInstallDirectory(.{
         .source_dir = lib.getEmittedDocs(),
