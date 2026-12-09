@@ -147,6 +147,65 @@ pub fn write(
     };
 }
 
+pub const TextureWriteOptions = struct {
+    dds: dds.WriteOptions = .{},
+    ktx2: ktx2.WriteOptions = .{},
+    tga: tga.WriteOptions = .{},
+    /// EXR as 32 bit floats instead of halves. Alpha's written unless it's all 1.
+    exr_float: bool = false,
+    /// PNG, BMP, TGA and EXR hold one surface: this item, level, and slice of a volume
+    item: usize = 0,
+    level: u32 = 0,
+    slice: u32 = 0,
+};
+
+pub const TextureWriteError = Error || tex.Error;
+
+/// `texture` as a file of `kind`. Images take one surface, its colour moved to what the file holds:
+/// linear light for EXR, sRGB for the rest. Free it with `allocator`.
+pub fn writeTexture(allocator: std.mem.Allocator, texture: tex.Texture, kind: Kind, options: TextureWriteOptions) TextureWriteError![]u8 {
+    switch (kind) {
+        .dds, .ktx2 => {
+            var out: std.Io.Writer.Allocating = .init(allocator);
+            defer out.deinit();
+            const written = if (kind == .dds) dds.write(&out.writer, texture, options.dds) else ktx2.write(allocator, &out.writer, texture, options.ktx2);
+            written catch |err| return switch (err) {
+                error.WriteFailed => error.OutOfMemory,
+                else => |e| e,
+            };
+            return out.toOwnedSlice();
+        },
+        .png, .bmp, .tga, .exr => {
+            const s = texture.shape;
+            if (options.level >= s.levels or options.item >= s.items()) return error.OutOfRange;
+            const dims = s.levelDimensions(options.level);
+            if (options.slice >= dims.depth) return error.OutOfRange;
+            const volume = surface.decodeSurface(allocator, pixel_formats.RGBA32F, s.format, dims, try texture.surface(options.item, options.level), .{}) catch |err| return switch (err) {
+                error.OutOfMemory => error.OutOfMemory,
+                error.UnsupportedFormat => error.UnsupportedFormat,
+                else => error.InvalidImage,
+            };
+            defer volume.deinit();
+            const n = dims.slice().size();
+            const image: RawImageData(pixel_formats.RGBA32F) = .{ .allocator = allocator, .dimensions = dims.slice(), .data = volume.data[options.slice * n ..][0..n] };
+            const convert_ = @import("convert.zig");
+            convert_.retransfer(image.data, .of(s.format), if (kind == .exr) .linear else .srgb);
+            return switch (kind) {
+                .png => write(allocator, .png, pixel_formats.RGBA32F, &image, .{}),
+                .bmp => write(allocator, .bmp, pixel_formats.RGBA32F, &image, .{}),
+                .tga => write(allocator, .tga, pixel_formats.RGBA32F, &image, options.tga),
+                .exr => write(allocator, .exr, pixel_formats.RGBA32F, &image, .{ .alpha = hasAlpha(image.data), .float = options.exr_float }),
+                else => unreachable,
+            };
+        },
+    }
+}
+
+fn hasAlpha(pixels: []const pixel_formats.RGBA32F) bool {
+    for (pixels) |p| if (p.a != 1) return true;
+    return false;
+}
+
 fn convert(allocator: std.mem.Allocator, comptime To: type, image: anytype) Error!*RawImageData(To) {
     return image.convertTo(allocator, To) catch |err| if (err == error.OutOfMemory) error.OutOfMemory else error.InvalidImage;
 }
@@ -268,4 +327,28 @@ test "any file reads as a texture, and textures past the limits are refused" {
     const first = try read(gpa, pixel_formats.RGBA8U, dds_file.written(), .{});
     defer first.deinit();
     try std.testing.expectEqualSlices(pixel_formats.RGBA8U, &rgba, first.data);
+}
+
+test "any texture writes as any file, images taking one surface" {
+    const gpa = std.testing.allocator;
+    const core = @import("core.zig");
+    // A 2 level cube, each face its own grey
+    var cube = try core.Texture.alloc(gpa, .{ .format = .r8g8b8a8_unorm, .width = 2, .height = 2, .levels = 2, .cube = true }, .item_major);
+    defer cube.deinit();
+    for (0..6) |face| for (0..2) |level| @memset(try cube.surfaceMut(face, @intCast(level)), @intCast(face * 40));
+
+    inline for (.{ Kind.dds, Kind.ktx2 }) |kind| {
+        const file = try writeTexture(gpa, cube, kind, .{});
+        defer gpa.free(file);
+        var back = try readTexture(gpa, file, .{});
+        defer back.deinit();
+        try std.testing.expectEqualDeep(cube.shape, back.shape);
+    }
+    const png_file = try writeTexture(gpa, cube, .png, .{ .item = 3, .level = 1 });
+    defer gpa.free(png_file);
+    const face = try read(gpa, pixel_formats.RGBA8U, png_file, .{});
+    defer face.deinit();
+    try std.testing.expectEqual(1, face.dimensions.width);
+    try std.testing.expectEqual(120, face.data[0].r);
+    try std.testing.expectError(error.OutOfRange, writeTexture(gpa, cube, .png, .{ .level = 2 }));
 }

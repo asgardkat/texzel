@@ -35,7 +35,7 @@ pub fn run(ctx: common.Ctx, args: *common.Args) !void {
             block,
             b.bytes,
             yes(try decodes(ctx.gpa, f)),
-            yes(try encodes(ctx.gpa, f)),
+            yes(try @import("output.zig").canEncode(ctx.gpa, f)),
             yes(f.toDxgi() != null),
             yes(f.toVulkan() != null),
         });
@@ -65,14 +65,5 @@ fn decodes(gpa: std.mem.Allocator, f: Format) !bool {
     @memset(bytes, 0);
     const image = texzel.decodeSurface(gpa, RGBA32F, f, sample(f), bytes, .{}) catch |err| return if (err == error.OutOfMemory) err else false;
     image.deinit();
-    return true;
-}
-
-fn encodes(gpa: std.mem.Allocator, f: Format) !bool {
-    const image = try common.Image.init(gpa, sample(f));
-    defer image.deinit();
-    @memset(image.data, .{ .r = 0.5, .g = 0.5, .b = 0.5, .a = 1 });
-    const bytes = texzel.encodeSurface(gpa, f, RGBA32F, image, .{}) catch |err| return if (err == error.OutOfMemory) err else false;
-    gpa.free(bytes);
     return true;
 }

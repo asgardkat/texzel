@@ -92,6 +92,29 @@ texzel formats astc
 
 `texzel help <command>` lists each command's options.
 
+## C API
+
+`zig build` also makes `zig-out/lib` with a shared library, `texzel`, and a static one, `texzel_static`, declared in `zig-out/include/texzel.h`. Define `TEXZEL_SHARED` on Windows when linking the DLL.
+
+```c
+texzel_texture *image, *bc7;
+texzel_read(file_bytes, file_len, NULL, &image);
+
+texzel_convert_options options = TEXZEL_CONVERT_OPTIONS_INIT;
+options.format = TEXZEL_FORMAT_BC7_SRGB;
+options.levels = TEXZEL_LEVELS_FULL;
+texzel_convert(image, &options, &bc7);
+
+texzel_bytes dds;
+texzel_write(bc7, TEXZEL_FILE_DDS, NULL, &dds);
+/* ... */
+texzel_bytes_free(&dds);
+texzel_texture_free(bc7);
+texzel_texture_free(image);
+```
+
+Every call returns a `texzel_result`, and `texzel_result_name` says what went wrong. Format numbers never change.
+
 ## Textures
 
 A `core.Texture` is a `core.Shape` (format, size, mips, layers, cube faces, depth, alpha mode) and its bytes. DDS and KTX2 both read and write one, so either converts to the other.

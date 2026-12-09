@@ -26,13 +26,13 @@ pub const help =
 /// Where a channel comes from.
 const Source = union(enum) {
     value: f32,
-    file: struct { path: []const u8, channel: output.Channel },
+    file: struct { path: []const u8, channel: texzel.Channel },
 
     fn parse(ctx: Ctx, flag: []const u8, text: []const u8) !Source {
         if (std.fmt.parseFloat(f32, text)) |v| return .{ .value = v } else |_| {}
         // A colon and one letter is a channel, so Windows drive letters still work
         if (text.len > 2 and text[text.len - 2] == ':') {
-            const channel: ?output.Channel = switch (std.ascii.toLower(text[text.len - 1])) {
+            const channel: ?texzel.Channel = switch (std.ascii.toLower(text[text.len - 1])) {
                 'r' => .r,
                 'g' => .g,
                 'b' => .b,
@@ -101,10 +101,9 @@ pub fn run(ctx: Ctx, args: *common.Args) !void {
 
     switch (out_type) {
         .texture => |file| {
-            var images = try texzel.Images(RGBA32F).init(ctx.gpa, .{ .format = .r32g32b32a32_sfloat, .width = dims.width, .height = dims.height });
-            defer images.deinit();
-            @memcpy(images.get(0, 0).data, image.data);
-            var texture = try o.encodeImages(ctx, images, .raw, .r8g8b8a8_unorm, .level_major);
+            const packed_ = try texzel.core.Texture.view(.{ .format = .r32g32b32a32_sfloat, .width = dims.width, .height = dims.height }, .level_major, std.mem.sliceAsBytes(image.data));
+            o.convert.convert_colour = false;
+            var texture = try o.convertTexture(ctx, packed_, .r8g8b8a8_unorm);
             defer texture.deinit();
             try common.writeTexture(ctx, path, texture, file, o.texture);
         },
@@ -112,7 +111,7 @@ pub fn run(ctx: Ctx, args: *common.Args) !void {
     }
 }
 
-fn texel(p: RGBA32F, c: output.Channel) f32 {
+fn texel(p: RGBA32F, c: texzel.Channel) f32 {
     return switch (c) {
         .r => p.r,
         .g => p.g,

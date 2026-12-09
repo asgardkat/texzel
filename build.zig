@@ -10,12 +10,12 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
+    // Only for docs: C callers use the C API's libraries below, Zig ones the module
     const lib = b.addLibrary(.{
         .linkage = .static,
         .name = "texzel",
         .root_module = texzel_mod,
     });
-    b.installArtifact(lib);
 
     // Tests
     const tests = b.addTest(.{
@@ -26,6 +26,78 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&run_tests.step);
+
+    // C API, see include/texzel.h
+    const c_mod = b.createModule(.{
+        .root_source_file = b.path("c/texzel_c.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = if (target.result.os.tag == .windows) null else true,
+        .imports = &.{
+            .{ .name = "texzel", .module = texzel_mod },
+        },
+    });
+    const c_static = b.addLibrary(.{
+        .linkage = .static,
+        .name = "texzel_static",
+        .root_module = c_mod,
+    });
+    c_static.bundle_compiler_rt = true;
+    c_static.installHeader(b.path("include/texzel.h"), "texzel.h");
+    b.installArtifact(c_static);
+    const c_shared = b.addLibrary(.{
+        .linkage = .dynamic,
+        .name = "texzel",
+        .root_module = c_mod,
+    });
+    // In lib, as the command line tool's texzel.pdb is in bin
+    const windows = target.result.os.tag == .windows;
+    b.getInstallStep().dependOn(&b.addInstallArtifact(c_shared, .{
+        .dest_dir = .{ .override = .lib },
+        .pdb_dir = if (windows) .{ .override = .lib } else .default,
+    }).step);
+
+    const header = b.addTranslateC(.{
+        .root_source_file = b.path("include/texzel.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const header_tests = b.addTest(.{
+        .name = "texzel_header_tests",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("c/header_test.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "texzel", .module = texzel_mod },
+                .{ .name = "texzel_c", .module = c_mod },
+                .{ .name = "texzel_h", .module = header.createModule() },
+            },
+        }),
+    });
+    test_step.dependOn(&b.addRunArtifact(header_tests).step);
+
+    // The same C program against each library
+    for ([_]*std.Build.Step.Compile{ c_static, c_shared }) |c_lib| {
+        const shared = c_lib == c_shared;
+        const c_test = b.addExecutable(.{
+            .name = if (shared) "texzel_c_test_shared" else "texzel_c_test",
+            .root_module = b.createModule(.{
+                .target = target,
+                .optimize = optimize,
+                .link_libc = true,
+            }),
+        });
+        const flags: []const []const u8 = &.{ "-std=c99", "-Wall", "-Wextra", "-Werror" };
+        c_test.root_module.addCSourceFile(.{ .file = b.path("c/test.c"), .flags = if (shared) flags ++ &[_][]const u8{"-DTEXZEL_SHARED"} else flags });
+        c_test.root_module.addIncludePath(b.path("include"));
+        c_test.root_module.linkLibrary(c_lib);
+        const run_c_test = b.addRunArtifact(c_test);
+        run_c_test.expectExitCode(0);
+        // A musl shared build needs musl's loader, which glibc hosts lack, so it runs only on musl hosts
+        run_c_test.skip_foreign_checks = shared;
+        test_step.dependOn(&run_c_test.step);
+    }
 
     // Command line tool
     const cli_mod = b.createModule(.{

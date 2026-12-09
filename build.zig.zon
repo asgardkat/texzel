@@ -44,6 +44,8 @@
         "build.zig.zon",
         "src",
         "cli",
+        "c",
+        "include",
         "bench",
         "resources",
         "LICENSE",

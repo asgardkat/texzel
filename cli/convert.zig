@@ -6,8 +6,6 @@ const common = @import("common.zig");
 const output = @import("output.zig");
 
 const Ctx = common.Ctx;
-const Texture = texzel.core.Texture;
-const RGBA32F = texzel.pixel_formats.RGBA32F;
 
 pub const help =
     \\Usage: texzel convert <in> <out> [options]
@@ -55,7 +53,7 @@ pub fn run(ctx: Ctx, args: *common.Args) !void {
     const from: common.Transfer = .of(loaded.texture.shape.format);
     switch (out_type) {
         .texture => |file| {
-            var texture = try convertTexture(ctx, loaded.texture, o);
+            var texture = try o.convertTexture(ctx, loaded.texture, loaded.texture.shape.format);
             defer texture.deinit();
             try common.writeTexture(ctx, out, texture, file, o.texture);
         },
@@ -65,30 +63,4 @@ pub fn run(ctx: Ctx, args: *common.Args) !void {
             try o.writeImage(ctx, out, file, image, from);
         },
     }
-}
-
-/// `source` as `o` asks. A copy even when nothing changes, to free alike.
-fn convertTexture(ctx: Ctx, source: Texture, o: output.Output) !Texture {
-    const s = source.shape;
-    if ((o.format == null or o.format == s.format) and !o.premultiply and !o.edits.any()) {
-        const levels = o.newLevels(s.levels) orelse return copy(ctx, source);
-        // The first level's kept as it is, so it isn't compressed twice
-        return texzel.regenerateMips(ctx.gpa, source, o.mipOptions(levels)) catch |err|
-            ctx.fail("can't make mips: {s}", .{common.describe(err)});
-    }
-    var images = texzel.decodeTexture(ctx.gpa, RGBA32F, source, ctx.threads) catch |err|
-        return ctx.fail("can't decode {t}: {s}", .{ s.format, common.describe(err) });
-    defer images.deinit();
-    return o.encodeImages(ctx, images, .of(s.format), s.format, source.order);
-}
-
-fn copy(ctx: Ctx, source: Texture) !Texture {
-    const s = source.shape;
-    var t = try Texture.alloc(ctx.gpa, s, source.order);
-    errdefer t.deinit();
-    for (0..s.items()) |item| for (0..s.levels) |level| {
-        const l: u32 = @intCast(level);
-        @memcpy(try t.surfaceMut(item, l), try source.surface(item, l));
-    };
-    return t;
 }

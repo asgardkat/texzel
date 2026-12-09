@@ -145,17 +145,19 @@ pub const TextureWrite = struct {
 
 /// Writes `texture` as a DDS or KTX2 file.
 pub fn writeTexture(ctx: Ctx, path: []const u8, texture: Texture, file: @FieldType(FileType, "texture"), options: TextureWrite) !void {
-    var out: std.Io.Writer.Allocating = .init(ctx.gpa);
-    defer out.deinit();
-    const written = switch (file) {
-        .dds => texzel.container.dds.write(&out.writer, texture, .{ .header = if (options.dx10) .dx10 else .auto }),
-        .ktx2 => texzel.container.ktx2.write(ctx.gpa, &out.writer, texture, .{ .supercompression = if (options.zlib) .zlib else .none }),
+    const kind: texzel.container.Kind = switch (file) {
+        .dds => .dds,
+        .ktx2 => .ktx2,
     };
-    written catch |err| return switch (err) {
+    const bytes = texzel.writeTexture(ctx.gpa, texture, kind, .{
+        .dds = .{ .header = if (options.dx10) .dx10 else .auto },
+        .ktx2 = .{ .supercompression = if (options.zlib) .zlib else .none },
+    }) catch |err| return switch (err) {
         error.UnsupportedFormat => ctx.fail("{s} can't hold this {t} texture", .{ upper(ctx, @tagName(file)), texture.shape.format }),
         else => ctx.fail("can't write {s}: {s}", .{ path, describe(err) }),
     };
-    try save(ctx, path, out.written());
+    defer ctx.gpa.free(bytes);
+    try save(ctx, path, bytes);
 }
 
 pub const ImageWrite = struct {
@@ -187,34 +189,8 @@ fn hasAlpha(image: *const Image) bool {
     return false;
 }
 
-/// How a format's values relate to light.
-pub const Transfer = enum {
-    srgb,
-    /// Floats in linear light
-    linear,
-    /// Whatever they were stored as, like normals or masks
-    raw,
-
-    pub fn of(format: Format) Transfer {
-        if (format.isSrgb()) return .srgb;
-        return switch (format.info().numeric) {
-            .sfloat, .ufloat => .linear,
-            else => .raw,
-        };
-    }
-};
-
-/// Re-encodes colour between sRGB and linear light. Raw values stay as they are.
-pub fn retransfer(pixels: []RGBA32F, from: Transfer, to: Transfer) void {
-    if (from == to or from == .raw or to == .raw) return;
-    const conv = texzel.core.conversion;
-    const f = if (to == .linear) &conv.srgbToLinear else &conv.linearToSrgb;
-    for (pixels) |*p| {
-        p.r = f(p.r);
-        p.g = f(p.g);
-        p.b = f(p.b);
-    }
-}
+pub const Transfer = texzel.Transfer;
+pub const retransfer = texzel.retransfer;
 
 /// Which surface of a texture to take: a level of one face of one layer, and a slice of a volume.
 pub const Pick = struct {
@@ -266,15 +242,4 @@ test "file types come from extensions, in any case" {
     try std.testing.expectEqual(FileType{ .texture = .ktx2 }, FileType.of("a/b.KTX2").?);
     try std.testing.expectEqual(FileType{ .image = .exr }, FileType.of("sky.exr").?);
     try std.testing.expectEqual(null, FileType.of("photo.jpg"));
-}
-
-test "sRGB and linear convert both ways, raw stays" {
-    var p = [_]RGBA32F{.{ .r = 0.5, .g = 1, .b = 0, .a = 0.5 }};
-    retransfer(&p, .srgb, .raw);
-    try std.testing.expectEqual(0.5, p[0].r);
-    retransfer(&p, .srgb, .linear);
-    try std.testing.expectApproxEqAbs(0.214, p[0].r, 0.001);
-    try std.testing.expectEqual(0.5, p[0].a);
-    retransfer(&p, .linear, .srgb);
-    try std.testing.expectApproxEqAbs(0.5, p[0].r, 0.001);
 }

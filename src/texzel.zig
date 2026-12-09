@@ -31,6 +31,7 @@ pub const Codecs = @import("codecs.zig").Codecs;
 pub const container = @import("container.zig");
 const surface = @import("surface.zig");
 const images = @import("images.zig");
+const convert_ = @import("convert.zig");
 
 /// A copy of `buffer`'s pixels. Call `deinit` on it.
 pub fn rawImageFromBuffer(
@@ -160,6 +161,16 @@ pub const generateMips = images.generateMips;
 pub const regenerateMips = images.regenerateMips;
 pub const MipOptions = images.MipOptions;
 
+/// A texture converted in one call: edits, colour, mips and encoding. See `ConvertOptions`.
+pub const convert = convert_.convert;
+pub const ConvertOptions = convert_.Options;
+pub const ConvertError = convert_.Error;
+pub const Edits = convert_.Edits;
+pub const Channel = convert_.Channel;
+/// How a format's values relate to light, and moving pixels from one to another.
+pub const Transfer = convert_.Transfer;
+pub const retransfer = convert_.retransfer;
+
 /// What `writeFile` can make.
 pub const FileFormat = container.FileFormat;
 
@@ -172,6 +183,10 @@ pub const readTexture = container.readTexture;
 /// `image` as a `format` file. Free it with `allocator`.
 pub const writeFile = container.write;
 
+/// A whole texture as DDS or KTX2, or one surface of it as an image. Free it with `allocator`.
+pub const writeTexture = container.writeTexture;
+pub const TextureWriteOptions = container.TextureWriteOptions;
+
 test {
     std.testing.refAllDecls(@This());
     std.testing.refAllDecls(core);
@@ -179,6 +194,7 @@ test {
     std.testing.refAllDecls(container);
     std.testing.refAllDecls(surface);
     std.testing.refAllDecls(images);
+    std.testing.refAllDecls(convert_);
 }
 
 test "packed formats work as codec inputs and outputs" {
