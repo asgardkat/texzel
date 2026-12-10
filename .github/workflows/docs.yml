@@ -17,6 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: mlugg/setup-zig@v2
+        with:
+          mirror: https://zig.pkg.tailflare.com
       - name: Build
         run: zig build docs
       - name: Upload

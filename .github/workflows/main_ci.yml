@@ -21,6 +21,8 @@ jobs:
 
       - name: install zig
         uses: mlugg/setup-zig@v2
+        with:
+          mirror: https://zig.pkg.tailflare.com
 
       - name: check format
         run: zig fmt --check .
@@ -73,6 +75,7 @@ jobs:
       - name: install zig
         uses: mlugg/setup-zig@v2
         with:
+          mirror: https://zig.pkg.tailflare.com
           cache-key: ${{ matrix.platform.target }}-${{ matrix.optimize }}-${{ hashFiles('build.zig.zon') }}
           cache-size-limit: 350
 
