@@ -28,7 +28,7 @@ jobs:
         run: zig fmt --check .
 
   test:
-    name: test | ${{ matrix.platform.target }}-${{ matrix.optimize }}
+    name: test | ${{ matrix.platform.target }}-${{ matrix.optimize }} (${{ matrix.platform.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -65,6 +65,9 @@ jobs:
           # macOS
           - os: macos-latest
             target: aarch64-macos
+          - os: macos-latest
+            target: x86_64-macos
+            flags: -frosetta
 
     runs-on: ${{ matrix.platform.os }}
     timeout-minutes: 60
@@ -80,4 +83,4 @@ jobs:
           cache-size-limit: 350
 
       - name: run tests
-        run: zig build test -Doptimize=${{ matrix.optimize }} -Dtarget=${{ matrix.platform.target }} --test-timeout 10m --summary all
+        run: zig build test -Doptimize=${{ matrix.optimize }} -Dtarget=${{ matrix.platform.target }} ${{ matrix.platform.flags }} --test-timeout 10m --summary all
