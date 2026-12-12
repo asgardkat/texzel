@@ -60,6 +60,7 @@ fn kindName(kind: texzel.container.Kind) []const u8 {
         .ktx2 => "KTX2",
         .exr => "EXR",
         .png => "PNG",
+        .jpeg => "JPEG",
         .bmp => "BMP",
         .tga => "TGA",
     };

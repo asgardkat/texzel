@@ -9,7 +9,7 @@ A pure Zig library for GPU textures, with no dependencies.
 
 - Encode and decode BC1 to BC7, ETC1, ETC2, EAC and ASTC, plus any raw pixel layout
 - Read and write DDS and KTX2 with mips, arrays, cubemaps and volumes
-- Read and write PNG, BMP, TGA and EXR
+- Read and write PNG, BMP, TGA and EXR, and read JPEG
 - Generate mips in linear light, with alpha coverage, normal map and cubemap seam handling
 - Convert any texture to any format, threaded or allocation free
 
@@ -37,6 +37,7 @@ Early days: the API may change. Please open an issue if a texture decodes wrong.
 | DDS | ✅ | ✅ | DX10 and legacy headers, arrays, cubemaps, 3D textures and mips |
 | KTX2 | ✅ | ✅ | The same, including ETC, EAC and ASTC. Reads zstd and zlib supercompression, writes zlib. Not Basis Universal |
 | PNG | ✅ | ✅ | Reads every color type and bit depth, interlaced or not. Writes 8 bit gray, RGB or RGBA |
+| JPEG | ✅ | ❌ | Baseline and progressive, gray, RGB or CMYK, at any subsampling, to the same pixels as libjpeg-turbo. Not arithmetic coded, lossless or 12 bit. EXIF turns are left to you |
 | EXR | ✅ | ✅ | Scanline, uncompressed, RLE, ZIPS or ZIP, half or float. Not PIZ, PXR24, B44, DWA, tiled, deep or multipart |
 | BMP | ✅ | ✅ | Reads 1 to 32 bit, palettes, RLE4, RLE8 and bitfields. Writes 24 bit, or 32 with alpha |
 | TGA | ✅ | ✅ | Reads true color, gray and color mapped, raw or RLE. Writes 24 bit, or 32 with alpha, RLE by default |

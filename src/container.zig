@@ -9,6 +9,7 @@ const tex = @import("core/texture.zig");
 pub const dds = @import("container/dds.zig");
 pub const exr = @import("container/exr.zig");
 pub const png = @import("container/png.zig");
+pub const jpeg = @import("container/jpeg.zig");
 pub const bmp = @import("container/bmp.zig");
 pub const tga = @import("container/tga.zig");
 pub const ktx2 = @import("container/ktx2.zig");
@@ -41,7 +42,7 @@ pub const Error = error{
     InvalidImage,
     /// Bigger than `ReadOptions` allows
     TooBig,
-    /// Not handled here, like JPEG, tiled EXR, Basis Universal, or a format the file can't hold
+    /// Not handled here, like GIF, lossless JPEG, tiled EXR, Basis Universal, or a format the file can't hold
     UnsupportedFormat,
 };
 
@@ -60,8 +61,8 @@ pub fn checkShape(shape: tex.Shape, options: ReadOptions) Error!void {
     shape.check() catch return error.InvalidImage;
 }
 
-/// The file formats texzel reads.
-pub const Kind = enum { dds, ktx2, exr, png, bmp, tga };
+/// The file formats texzel reads. All but JPEG are written too.
+pub const Kind = enum { dds, ktx2, exr, png, jpeg, bmp, tga };
 
 /// What `bytes` look like, or null.
 pub fn kindOf(bytes: []const u8) ?Kind {
@@ -69,8 +70,9 @@ pub fn kindOf(bytes: []const u8) ?Kind {
     if (std.mem.startsWith(u8, bytes, &ktx2.identifier)) return .ktx2;
     if (std.mem.startsWith(u8, bytes, &exr.magic)) return .exr;
     if (std.mem.startsWith(u8, bytes, &png.magic)) return .png;
+    if (std.mem.startsWith(u8, bytes, &jpeg.magic)) return .jpeg;
     if (bmp.looksLike(bytes)) return .bmp;
-    // TGA has no magic, so it's last: JPEG and GIF never look like it
+    // TGA has no magic, so it's last: GIF never looks like it
     if (tga.looksLike(bytes)) return .tga;
     return null;
 }
@@ -83,7 +85,7 @@ pub fn readTexture(allocator: std.mem.Allocator, bytes: []const u8, options: Rea
         .dds => return dds.parse(bytes, options),
         .ktx2 => return ktx2.parse(allocator, bytes, options),
         .exr => return imageTexture(allocator, .r32g32b32a32_sfloat, try exr.decode(allocator, pixel_formats.RGBA32F, bytes, options)),
-        .png, .bmp, .tga => return imageTexture(allocator, .r8g8b8a8_srgb, try readImage(allocator, kind, pixel_formats.RGBA8U, bytes, options)),
+        .png, .jpeg, .bmp, .tga => return imageTexture(allocator, .r8g8b8a8_srgb, try readImage(allocator, kind, pixel_formats.RGBA8U, bytes, options)),
     }
 }
 
@@ -117,6 +119,7 @@ fn readImage(allocator: std.mem.Allocator, kind: Kind, comptime PixelFormat: typ
         },
         .exr => return exr.decode(allocator, PixelFormat, bytes, options),
         .png => return png.decode(allocator, PixelFormat, bytes, options),
+        .jpeg => try jpeg.decode(allocator, bytes, options),
         .bmp => try bmp.decode(allocator, bytes, options),
         .tga => try tga.decode(allocator, bytes, options),
     };
@@ -162,9 +165,10 @@ pub const TextureWriteOptions = struct {
 pub const TextureWriteError = Error || tex.Error;
 
 /// `texture` as a file of `kind`. Images take one surface, its colour moved to what the file holds:
-/// linear light for EXR, sRGB for the rest. Free it with `allocator`.
+/// linear light for EXR, sRGB for the rest. JPEG is `error.UnsupportedFormat`. Free it with `allocator`.
 pub fn writeTexture(allocator: std.mem.Allocator, texture: tex.Texture, kind: Kind, options: TextureWriteOptions) TextureWriteError![]u8 {
     switch (kind) {
+        .jpeg => return error.UnsupportedFormat,
         .dds, .ktx2 => {
             var out: std.Io.Writer.Allocating = .init(allocator);
             defer out.deinit();
@@ -230,7 +234,7 @@ test "read and write" {
         try testing.expectEqualSlices(pixel_formats.RGB16F, &halves, back.data);
         try testing.expectError(error.TooBig, read(gpa, pixel_formats.RGBA8U, other, .{ .max_side = 1 }));
     }
-    try testing.expectError(error.UnsupportedFormat, read(gpa, pixel_formats.RGBA8U, "ÿØÿà", .{}));
+    try testing.expectError(error.UnsupportedFormat, read(gpa, pixel_formats.RGBA8U, "GIF89a", .{}));
 }
 
 test "files from another writer match its own decode" {
@@ -254,6 +258,14 @@ test "files from another writer match its own decode" {
         .{ "ziggy_gray_rle.tga", 0x4a22e8dd },
         .{ "ziggy_palette.tga", 0xc59aaa99 },
         .{ "ziggy_rgba_top.tga", 0x32c629b0 },
+        .{ "ziggy_444.jpg", 0x9aa78602 },
+        .{ "ziggy_422.jpg", 0x4cf992c4 },
+        .{ "ziggy_420.jpg", 0x66e99f2c },
+        .{ "ziggy_gray.jpg", 0xdf933e75 },
+        .{ "ziggy_progressive.jpg", 0x66e99f2c },
+        .{ "ziggy_restart.jpg", 0x66e99f2c },
+        .{ "ziggy_rgb.jpg", 0x3e025df4 },
+        .{ "ziggy_cmyk.jpg", 0x74b12e07 },
     };
     for (files) |file| {
         var path: [64]u8 = undefined;

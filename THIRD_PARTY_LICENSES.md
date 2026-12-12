@@ -9,7 +9,7 @@ https://github.com/ziglang/logo
 Zig Logo: Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
 Zig Mascots (Ziggy, Zero): Attribution 4.0 International (CC BY 4.0).
 ```
-The PNG, BMP and TGA files in `resources/files` are Ziggy, shrunk.
+The PNG, JPEG, BMP and TGA files in `resources/files` are Ziggy, shrunk.
 
 ### Other
 * Alpha Gradient

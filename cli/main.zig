@@ -28,7 +28,7 @@ const usage =
     \\  formats [filter]...     List the formats and what texzel does with each
     \\  help [command]          Show a command's options
     \\
-    \\Files: DDS, KTX2, PNG, EXR, BMP and TGA.
+    \\Files: DDS, KTX2, PNG, EXR, BMP and TGA, and JPEG to read.
     \\Any command takes --no-threads to use one thread.
     \\
 ;

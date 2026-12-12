@@ -100,7 +100,7 @@ pub const Pixels = enum(u32) {
 };
 
 /// `texzel_file`, in the order of `TEXZEL_FILE_`
-const files = [_]texzel.container.Kind{ .dds, .ktx2, .png, .bmp, .tga, .exr };
+const files = [_]texzel.container.Kind{ .dds, .ktx2, .png, .bmp, .tga, .exr, .jpeg };
 
 const Error = error{InvalidArgument} || anyerror;
 

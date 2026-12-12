@@ -220,7 +220,9 @@ typedef enum texzel_file {
     TEXZEL_FILE_PNG = 3,
     TEXZEL_FILE_BMP = 4,
     TEXZEL_FILE_TGA = 5,
-    TEXZEL_FILE_EXR = 6
+    TEXZEL_FILE_EXR = 6,
+    /* Read only */
+    TEXZEL_FILE_JPEG = 7
 } texzel_file;
 
 /* Pixels handed to and from texzel, red, green, blue then alpha. */

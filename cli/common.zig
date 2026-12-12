@@ -106,7 +106,7 @@ pub fn load(ctx: Ctx, path: []const u8) !Loaded {
         return ctx.fail("can't read {s}: {t}", .{ path, err });
     errdefer ctx.gpa.free(bytes);
     const kind = texzel.container.kindOf(bytes) orelse
-        return ctx.fail("{s} isn't a DDS, KTX2, PNG, EXR, BMP or TGA file", .{path});
+        return ctx.fail("{s} isn't a DDS, KTX2, PNG, JPEG, EXR, BMP or TGA file", .{path});
     const texture = texzel.readTexture(ctx.gpa, bytes, .{}) catch |err|
         return ctx.fail("can't read {s}: {s}", .{ path, describe(err) });
     return .{ .bytes = bytes, .kind = kind, .texture = texture };
